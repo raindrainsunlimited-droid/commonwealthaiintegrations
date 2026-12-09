@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CRM · Commonwealth AI Integrations</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a working sales tool, calm and quick, like the team's existing Mad Media CRM.
+   IDEA: a pipeline board: leads are cards that move left to right until they close and get invoiced.
+   PICTURE: the board itself, at the top under a slim header.
+   COLOUR and TYPE: white and light blue, brand blue #2563eb, one colour dot per column; Geist.
+   LAYOUT: header + tabs, a strip of four figures, then the board (or the invoice list); dialogs for close, time and invoice. */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0b1220);--el:light-dark(#eff6ff,#111b2e);--card:light-dark(#ffffff,#16223a);
+--ink:light-dark(#0f172a,#e2e8f0);--mu:light-dark(#64748b,#94a3b8);--ac:#2563eb;--acd:#1d4ed8;
+--bd:light-dark(#bfdbfe,#24365a);--ok:light-dark(#047857,#34d399);--okbg:light-dark(#d1fae5,#073b2b);
+--bad:#dc2626;--sh:0 1px 2px rgb(15 23 42/.08)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Geist,system-ui,-apple-system,sans-serif;overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:14px max(3vw,14px);border-bottom:1px solid var(--bd)}
+.brand{font-weight:800;font-size:18px;white-space:nowrap}.brand b{color:var(--ac)}
+nav{display:flex;gap:4px}
+nav button{border:0;background:none;border-radius:999px;padding:8px 14px;font-weight:700;color:var(--mu);min-height:40px}
+nav button[aria-current=true]{background:var(--el);color:var(--ac)}
+.grow{flex:1}
+.search{border:1px solid var(--bd);border-radius:999px;padding:8px 14px;background:var(--bg);font-size:16px;width:min(260px,100%)}
+.btn{border:0;border-radius:999px;padding:9px 16px;font-weight:700;background:var(--ac);color:#fff;min-height:40px;white-space:nowrap}
+.btn:hover{background:var(--acd)}.btn:disabled{opacity:.45;cursor:default}
+.ghost{border:1px solid var(--bd);background:var(--bg);color:var(--ink);border-radius:999px;padding:8px 14px;font-weight:700;min-height:40px;white-space:nowrap}
+.link{border:0;background:none;color:var(--mu);font-weight:700;padding:8px}
+.danger{color:var(--bad)}
+.figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:14px max(3vw,14px) 4px}
+.fig{border:1px solid var(--bd);background:var(--el);border-radius:16px;padding:12px 14px}
+.fig span{display:block;font-size:13px;color:var(--mu);font-weight:600}
+.fig strong{font-size:clamp(20px,2.6vw,28px);font-weight:800;font-variant-numeric:tabular-nums}
+.board{display:grid;grid-template-columns:repeat(7,minmax(190px,1fr));gap:10px;padding:12px max(3vw,14px) 24px;overflow-x:auto;min-height:calc(100vh - 190px)}
+.col{display:flex;flex-direction:column;border:1px solid var(--bd);background:var(--el);border-radius:16px;min-height:300px;max-height:calc(100vh - 200px);transition:border-color .15s}
+.col.over{border-color:var(--ac);box-shadow:0 0 0 2px var(--ac) inset}
+.col h3{display:flex;align-items:center;gap:8px;margin:0;padding:12px 12px 2px;font-size:15px;font-weight:800}
+.dot{width:10px;height:10px;border-radius:50%;flex:none}
+.cnt{margin-left:auto;background:var(--bg);border-radius:999px;padding:1px 8px;font-size:12px;color:var(--mu);font-variant-numeric:tabular-nums}
+.hint{margin:0;padding:0 12px 8px;font-size:12px;color:var(--mu)}
+.cards{display:flex;flex-direction:column;gap:6px;padding:0 8px 10px;overflow-y:auto;flex:1}
+.lead{border:1px solid var(--bd);background:var(--card);border-radius:10px;padding:9px 10px;box-shadow:var(--sh);cursor:grab;text-align:left;width:100%}
+.lead:hover{box-shadow:0 3px 10px rgb(15 23 42/.12)}.lead.dragging{opacity:.4}
+.lead p{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nm{font-weight:700;font-size:14px}.sub{font-size:12px;color:var(--mu)}
+.tag{display:inline-block;margin:4px 4px 0 0;border-radius:6px;padding:1px 6px;font-size:12px;font-weight:700;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.t-ok{background:var(--okbg);color:var(--ok)}.t-ac{background:light-dark(#dbeafe,#1e3a8a);color:light-dark(#1e40af,#bfdbfe)}
+.t-vi{background:light-dark(#ede9fe,#3b2470);color:light-dark(#5b21b6,#ddd6fe)}.t-am{background:light-dark(#fef3c7,#4a3510);color:light-dark(#92400e,#fde68a)}
+.t-rd{background:light-dark(#fee2e2,#4c1515);color:light-dark(#b91c1c,#fecaca)}
+.empty{font-size:12px;color:var(--mu);text-align:center;padding:18px 6px}
+.list{padding:12px max(3vw,14px) 40px}
+table{width:100%;border-collapse:collapse}
+th,td{padding:10px 8px;border-bottom:1px solid var(--bd);text-align:left;vertical-align:top}
+th{font-size:13px;color:var(--mu);font-weight:700}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tbody tr{cursor:pointer}tbody tr:hover{background:var(--el)}
+.scrim{position:fixed;inset:0;background:rgb(2 6 23/.5);display:flex;align-items:center;justify-content:center;padding:16px;z-index:20}
+.dlg{background:var(--bg);border:1px solid var(--bd);border-radius:18px;width:min(560px,100%);max-height:92vh;overflow-y:auto;padding:22px;box-shadow:0 20px 50px rgb(2 6 23/.3)}
+.dlg.wide{width:min(760px,100%)}
+.dlg h2{margin:2px 0 14px;font-size:22px;line-height:1.15}
+.eyebrow{font-size:13px;font-weight:700;color:var(--ac);margin:0}
+label{display:block;font-size:13px;font-weight:700;margin:12px 0 4px}
+.in{width:100%;border:1px solid var(--bd);border-radius:10px;padding:9px 11px;background:var(--bg);font-size:16px}
+textarea.in{min-height:80px;resize:vertical}
+.row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px;align-items:center}
+.pk{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.pk label{display:flex;gap:8px;align-items:flex-start;margin:0;border:1px solid var(--bd);border-radius:10px;padding:8px 10px;font-weight:600;cursor:pointer}
+.pk label:has(input:checked){border-color:var(--ac);background:var(--el)}
+.pk small{display:block;color:var(--mu);font-weight:600}
+.pk input{margin-top:3px;width:16px;height:16px;flex:none}
+.items .it{display:grid;grid-template-columns:minmax(0,1fr) 64px 110px 36px;gap:6px;margin-bottom:6px}
+.tot{display:flex;justify-content:space-between;font-size:18px;font-weight:800;border-top:1px solid var(--bd);padding-top:10px;margin-top:8px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.chips button{border:1px solid var(--bd);background:var(--el);border-radius:999px;padding:6px 12px;font-weight:700;font-size:13px;min-height:34px}
+.note{font-size:13px;color:var(--mu);margin:8px 0 0}
+.err{color:var(--bad);font-weight:700;font-size:14px;margin:10px 0 0}
+.preview{border:1px solid var(--bd);border-radius:12px;padding:14px;background:var(--el);font-size:14px;white-space:pre-wrap;margin-top:6px}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:999px;padding:10px 16px;font-weight:700;display:flex;gap:12px;align-items:center;z-index:30;max-width:calc(100% - 24px)}
+.toast button{border:0;background:none;color:#93c5fd;font-weight:800}
+.banner{margin:10px max(3vw,14px) 0;border:1px solid var(--bd);background:var(--el);border-radius:12px;padding:10px 14px;font-size:14px}
+.auth{max-width:420px;margin:8vh auto;padding:28px;border:1px solid var(--bd);border-radius:20px;background:var(--bg);box-shadow:0 10px 40px rgb(2 6 23/.08)}
+.auth h1{margin:0 0 4px;font-size:26px}.auth .btn{width:100%;margin-top:16px}
+.who{border:1px solid var(--bd);border-radius:999px;padding:8px 12px;background:var(--bg);font-size:15px;min-height:40px}
+.team td{vertical-align:middle}.team select{min-height:36px}
+@media (max-width:900px){.figs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:600px){.board{grid-template-columns:minmax(0,1fr);overflow-x:visible}.col{max-height:none;min-height:0}
+.row,.pk{grid-template-columns:minmax(0,1fr)}.items .it{grid-template-columns:minmax(0,1fr) 54px 92px 36px}
+.search{width:100%}header .grow{display:none}
+table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mu);font-weight:700}.stack td:empty{display:none}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<div id="app" hidden>
+<header>
+  <div class="brand">Commonwealth <b>CRM</b></div>
+  <nav>
+    <button id="tabLeads" aria-current="true">Leads</button>
+    <button id="tabInv" aria-current="false">Invoices</button>
+  </nav>
+  <div class="grow"></div>
+  <input id="q" class="search" type="search" placeholder="Search name, business, phone…" aria-label="Search">
+  <select id="who" class="who" aria-label="Whose leads"><option value="all">Everyone's leads</option><option value="mine">My leads</option><option value="none">Unassigned</option></select>
+  <button id="addLead" class="btn">+ Add lead</button>
+  <button id="openTeam" class="ghost" hidden>Team</button>
+  <button id="openSet" class="ghost" hidden>Settings</button>
+  <button id="signOut" class="link">Sign out</button>
+</header>
+<div id="banner" class="banner" hidden></div>
+<section class="figs" id="figs"></section>
+<main id="main"></main>
+<div id="layer"></div>
+</div>
+<div id="authBox"></div>
+<script>
+{
+const STAGES=[
+ {id:'new',label:'New lead',hint:'Not called yet',c:'#94a3b8'},
+ {id:'no_answer',label:'No answer',hint:'Missed, try again',c:'#f59e0b'},
+ {id:'callback',label:'Call back',hint:'Asked us to call later',c:'#0ea5e9'},
+ {id:'appointment',label:'Appointment scheduled',hint:'Assessment or call booked',c:'#8b5cf6'},
+ {id:'no_show',label:'No show',hint:'Missed the appointment',c:'#fb7185'},
+ {id:'not_interested',label:'Not interested',hint:'Said no for now',c:'#64748b'},
+ {id:'closed',label:'Closed',hint:'Sold. Invoice them',c:'#10b981'}];
+const PKG=[
+ {id:'assessment',n:'On-site assessment',p:1500},
+ {id:'base',n:'Base package (7 office setups)',p:6000},
+ {id:'base_field',n:'Base + field support bundle',p:8500},
+ {id:'growth',n:'Growth add-on bundle',p:5000},
+ {id:'full_shop',n:'Full Shop bundle',p:15000},
+ {id:'field',n:'Estimates from the field',p:3000},
+ {id:'custom',n:'Custom customer system (from)',p:5000},
+ {id:'website',n:'Website build',p:3500},
+ {id:'seo',n:'SEO + AEO setup',p:1500},
+ {id:'social',n:'FB + IG posting setup',p:1000},
+ {id:'ads_img',n:'Still-image ad campaign setup',p:1500},
+ {id:'ads_vid',n:'Video ad campaign setup',p:2000},
+ {id:'outreach',n:'Cold outreach setup',p:1500},
+ {id:'reactivate',n:'Past customer reactivation setup',p:1500},
+ {id:'sup_ess',n:'Essentials support',p:500,m:1},
+ {id:'sup_plus',n:'Plus support',p:1000,m:1},
+ {id:'sup_pro',n:'Pro support',p:1500,m:1},
+ {id:'m_web',n:'Website care',p:150,m:1},
+ {id:'m_seo',n:'SEO + AEO monthly',p:750,m:1},
+ {id:'m_social12',n:'Posting, 12 posts',p:1000,m:1},
+ {id:'m_social20',n:'Posting, 20 posts + videos',p:1750,m:1},
+ {id:'m_ads',n:'Ads management (or 15% of spend)',p:750,m:1},
+ {id:'m_outreach',n:'Cold outreach monthly',p:750,m:1},
+ {id:'m_react',n:'Reactivation + referrals monthly',p:500,m:1}];
+const pk=id=>PKG.find(p=>p.id===id);
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money=n=>'$'+(Math.round((+n||0)*100)/100).toLocaleString('en-US',{minimumFractionDigits:(+n%1)?2:0,maximumFractionDigits:2});
+const uid=()=>(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2));
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const addDays=(s,n)=>{const [y,m,d]=s.split('-').map(Number);const t=new Date(y,m-1,d+n);return t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0')};
+const fmtDT=s=>{if(!s)return'';const d=new Date(s);return isNaN(d)?'':d.toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})};
+const fmtD=s=>{if(!s)return'';const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})};
+const isHttps=u=>/^https:\/\/\S+$/i.test(u||'');
+
+let me=null,leads=[],invoices=[],settings={},people=[],team=[],emailReady=false,tab='leads',loaded=false,dragging=false;
+const admin=()=>me&&(me.role==='owner'||me.role==='admin');
+const personName=id=>people.find(p=>p.id===id)?.name||'';
+
+/* ---------- server ---------- */
+async function api(body){
+  const r=await fetch('/api/crm',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','x-crm':'1'},body:JSON.stringify(body)});
+  let j={};try{j=await r.json()}catch(e){}
+  if(r.status===401&&body.a!=='login'&&body.a!=='signup'){showAuth(false);throw new Error(j.error||'Sign in again.')}
+  if(!r.ok)throw new Error(j.error||'The server did not answer. Try again.');
+  return j}
+function upsert(arr,x){const i=arr.findIndex(y=>y.id===x.id);if(i<0)arr.unshift(x);else arr[i]=x}
+async function put(col,obj){
+  if(col==='leads'){upsert(leads,{...obj,updatedAt:new Date().toISOString()});render();const {lead}=await api({a:'saveLead',lead:obj});upsert(leads,lead);render();return lead}
+  const {invoice}=await api({a:'saveInvoice',invoice:obj});upsert(invoices,invoice);render();return invoice}
+async function del(col,id){leads=leads.filter(x=>x.id!==id);render();await api({a:'deleteLead',id})}
+async function putSettings(s){const r=await api({a:'saveSettings',settings:s});settings=r.settings;render()}
+async function safe(p,what){try{return await p}catch(e){toast((e&&e.message)||('Could not save '+what+'.'));refresh()}}
+
+/* ---------- toast with undo ---------- */
+let tTimer;
+function toast(msg,undo){clearTimeout(tTimer);const el=document.createElement('div');el.className='toast';el.setAttribute('role','status');
+  el.innerHTML='<span></span>'+(undo?'<button type="button">Undo</button>':'');el.firstChild.textContent=msg;
+  document.querySelectorAll('.toast').forEach(t=>t.remove());document.body.append(el);
+  if(undo)el.querySelector('button').onclick=()=>{el.remove();undo()};tTimer=setTimeout(()=>el.remove(),6000)}
+
+/* ---------- figures ---------- */
+function renderFigs(){
+  const mo=today().slice(0,7);
+  const open=leads.filter(l=>!['closed','not_interested'].includes(l.status)).length;
+  const appts=leads.filter(l=>l.status==='appointment').length;
+  const closedMo=leads.filter(l=>l.status==='closed'&&(l.closedAt||'').slice(0,7)===mo&&(admin()||l.closedBy===me?.id));
+  const sold=closedMo.reduce((s,l)=>s+(+l.amount||0),0);
+  let f=[['Open leads',open],['Appointments',appts],[admin()?'Sold this month':'My sales this month',money(sold)+(closedMo.length?' · '+closedMo.length:'')]];
+  if(admin()){const unpaid=invoices.filter(i=>i.status==='sent').reduce((s,i)=>s+invTotal(i),0);f.push(['Unpaid invoices',money(unpaid)])}
+  else f.push(['My leads',leads.filter(l=>l.assignedTo===me?.id&&!['closed','not_interested'].includes(l.status)).length]);
+  $('#figs').innerHTML=f.map(([a,b])=>`<div class="fig"><span>${a}</span><strong>${esc(b)}</strong></div>`).join('');
+}
+
+/* ---------- board ---------- */
+function match(l,q){const w=$('#who').value;if(w==='mine'&&l.assignedTo!==me?.id)return false;if(w==='none'&&l.assignedTo)return false;if(!q)return true;return [l.name,l.business,l.phone,l.email,l.trade,l.notes].join(' ').toLowerCase().includes(q)}
+function leadInv(l){return invoices.filter(i=>i.leadId===l.id&&i.status!=='void')}
+function cardHTML(l){
+  let t='';
+  if(l.status==='appointment'||l.status==='callback')t+=l.when?`<span class="tag ${l.status==='appointment'?'t-vi':'t-ac'}">${esc(fmtDT(l.when))}</span>`:`<span class="tag t-am">No time set</span>`;
+  if(l.assignedTo)t+=`<span class="tag t-ac">${l.assignedTo===me?.id?'Mine':esc(personName(l.assignedTo)||'Assigned')}</span>`;
+  if(l.status==='closed'){t+=l.amount!=null?`<span class="tag t-ok">${esc(money(l.amount))}${l.monthly?' + '+esc(money(l.monthly))+'/mo':''}</span>`:`<span class="tag t-ok">Closed${l.closedBy?' by '+esc(personName(l.closedBy)):''}</span>`;
+    const names=(l.packages||[]).map(id=>pk(id)?.n).filter(Boolean);if(names.length)t+=`<span class="tag t-ac" title="${esc(names.join(', '))}">${esc(names[0])}${names.length>1?' +'+(names.length-1):''}</span>`;
+    if(admin()){const iv=leadInv(l);if(!iv.length)t+=`<span class="tag t-am">Not invoiced</span>`;else{const paid=iv.filter(i=>i.status==='paid').length,sent=iv.filter(i=>i.status==='sent').length;if(sent)t+=`<span class="tag t-rd">${sent} unpaid</span>`;if(paid)t+=`<span class="tag t-ok">${paid} paid</span>`}}}
+  return `<button type="button" class="lead" draggable="true" data-id="${esc(l.id)}"><p class="nm">${esc(l.name||'No name')}</p><p class="sub">${esc([l.business,l.trade].filter(Boolean).join(' · ')||l.phone||'No details')}</p>${l.business&&l.phone?`<p class="sub">${esc(l.phone)}</p>`:''}${t}</button>`}
+function renderBoard(){
+  const q=$('#q').value.trim().toLowerCase();
+  const by=Object.fromEntries(STAGES.map(s=>[s.id,[]]));
+  for(const l of leads)if(match(l,q))(by[l.status]||by.new).push(l);
+  for(const s of STAGES){const a=by[s.id];
+    if(s.id==='appointment'||s.id==='callback')a.sort((x,y)=>(!x.when)-(!y.when)||String(x.when).localeCompare(String(y.when)));
+    else a.sort((x,y)=>String(y.updatedAt).localeCompare(String(x.updatedAt)))}
+  $('#main').innerHTML=`<div class="board">${STAGES.map(s=>`<section class="col" data-st="${s.id}"><h3><span class="dot" style="background:${s.c}"></span>${s.label}<span class="cnt">${by[s.id].length}</span></h3><p class="hint">${s.hint}</p><div class="cards">${by[s.id].map(cardHTML).join('')||'<p class="empty">Drag a lead here</p>'}</div></section>`).join('')}</div>`;
+}
+function onDragStart(e){const c=e.target.closest('.lead');if(!c)return;e.dataTransfer.setData('text/lead-id',c.dataset.id);e.dataTransfer.effectAllowed='move';c.classList.add('dragging');dragging=true}
+document.addEventListener('dragstart',onDragStart);
+document.addEventListener('dragend',e=>{dragging=false;e.target.closest?.('.lead')?.classList.remove('dragging')});
+document.addEventListener('dragover',e=>{const col=e.target.closest?.('.col');if(!col)return;e.preventDefault();document.querySelectorAll('.col.over').forEach(c=>c!==col&&c.classList.remove('over'));col.classList.add('over')});
+document.addEventListener('dragleave',e=>{const col=e.target.closest?.('.col');if(col&&!col.contains(e.relatedTarget))col.classList.remove('over')});
+document.addEventListener('drop',e=>{const col=e.target.closest?.('.col');if(!col)return;e.preventDefault();col.classList.remove('over');
+  const l=leads.find(x=>x.id===e.dataTransfer.getData('text/lead-id'));if(l&&l.status!==col.dataset.st)moveLead(l,col.dataset.st)});
+
+function moveLead(l,st){
+  if(st==='closed')return closeDialog(l);
+  if(st==='appointment'||st==='callback')return timeDialog(l,st);
+  setStatus(l,st,{})}
+function setStatus(l,st,extra){const before={...l};const n={...l,...extra,status:st};
+  if(st!=='closed'){delete n.closedAt}
+  n.history=[...(l.history||[]),{at:new Date().toISOString(),to:st,by:me?.name||''}].slice(-40);
+  safe(put('leads',n),'the move');
+  const lab=STAGES.find(s=>s.id===st).label;toast(`${l.name||'Lead'} moved to ${lab}`,()=>safe(put('leads',before),'the undo'))}
+
+/* ---------- dialogs ---------- */
+function openDlg(html,wide){$('#layer').innerHTML=`<div class="scrim"><div class="dlg${wide?' wide':''}" role="dialog" aria-modal="true">${html}</div></div>`;
+  const sc=$('#layer .scrim');sc.addEventListener('mousedown',e=>{if(e.target===sc)closeDlg()});
+  setTimeout(()=>$('#layer .dlg input, #layer .dlg select, #layer .dlg textarea')?.focus(),30);return $('#layer .dlg')}
+function closeDlg(){$('#layer').innerHTML=''}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#layer').innerHTML)closeDlg()});
+const val=(d,s)=>d.querySelector(s).value.trim();
+
+function timeDialog(l,st){const d=openDlg(`<p class="eyebrow">${st==='appointment'?'Appointment scheduled':'Call back'}</p><h2>${esc(l.name||'This lead')}</h2>
+  <label for="w">${st==='appointment'?'When is the appointment?':'When should we call back?'}</label><input id="w" class="in" type="datetime-local" value="${esc(l.when||'')}">
+  ${st==='appointment'?`<label for="wt">What kind</label><select id="wt" class="in"><option>Free call</option><option>On-site assessment</option><option>Proposal review</option><option>Other</option></select>`:''}
+  <div class="acts"><button class="btn" id="ok">Save</button><button class="link" id="skip">Move without a time</button><button class="link" id="x">Cancel</button></div>`);
+  if(st==='appointment'&&l.apptType)d.querySelector('#wt').value=l.apptType;
+  d.querySelector('#x').onclick=closeDlg;
+  d.querySelector('#skip').onclick=()=>{closeDlg();setStatus(l,st,{when:''})};
+  d.querySelector('#ok').onclick=()=>{const ex={when:val(d,'#w')};if(st==='appointment')ex.apptType=val(d,'#wt');closeDlg();setStatus(l,st,ex)}}
+
+function closeDialog(l){const sel=new Set(l.packages||[]);
+  const box=(p)=>`<label><input type="checkbox" value="${p.id}" ${sel.has(p.id)?'checked':''}><span>${esc(p.n)}<small>${money(p.p)}${p.m?'/mo':''}</small></span></label>`;
+  const d=openDlg(`<p class="eyebrow">Closed</p><h2>${l.status==='closed'?'Update the close for':'Closing'} ${esc(l.name||'this lead')}</h2>
+  <label>What did they buy? (one-time)</label><div class="pk">${PKG.filter(p=>!p.m).map(box).join('')}</div>
+  <label>Monthly plans</label><div class="pk">${PKG.filter(p=>p.m).map(box).join('')}</div>
+  <div class="row"><div><label for="am">Closed for (one-time)</label><input id="am" class="in" inputmode="decimal" value="${esc(l.amount??'')}"></div>
+  <div><label for="mo">Monthly</label><input id="mo" class="in" inputmode="decimal" value="${esc(l.monthly??'')}"></div></div>
+  <p class="note">Amounts fill in from the list prices. Change them to what you actually closed for.</p>
+  <label for="cd">Close date</label><input id="cd" class="in" type="date" value="${esc(l.closedAt||today())}">
+  <label for="cn">Close notes</label><textarea id="cn" class="in" placeholder="Deposit terms, start date, anything promised">${esc(l.closeNotes||'')}</textarea>
+  <p class="err" id="e" hidden></p>
+  <div class="acts"><button class="btn" id="ok">${l.status==='closed'?'Save':'Mark as closed'}</button><button class="link" id="x">Cancel</button></div>`);
+  let touchedA=l.amount!=null&&l.amount!=='',touchedM=l.monthly!=null&&l.monthly!=='';
+  d.querySelector('#am').oninput=()=>touchedA=true;d.querySelector('#mo').oninput=()=>touchedM=true;
+  d.querySelectorAll('.pk input').forEach(cb=>cb.onchange=()=>{const ids=[...d.querySelectorAll('.pk input:checked')].map(c=>c.value);
+    if(!touchedA)d.querySelector('#am').value=ids.filter(i=>!pk(i).m).reduce((s,i)=>s+pk(i).p,0)||'';
+    if(!touchedM)d.querySelector('#mo').value=ids.filter(i=>pk(i).m).reduce((s,i)=>s+pk(i).p,0)||''});
+  d.querySelector('#x').onclick=closeDlg;
+  d.querySelector('#ok').onclick=()=>{const ids=[...d.querySelectorAll('.pk input:checked')].map(c=>c.value);
+    const amount=parseFloat(val(d,'#am').replace(/[$,]/g,'')),monthly=parseFloat(val(d,'#mo').replace(/[$,]/g,''))||0;
+    const e=d.querySelector('#e');
+    if(!ids.length){e.hidden=false;e.textContent='Pick at least one package they bought.';return}
+    if(!(amount>=0)||val(d,'#am')===''){e.hidden=false;e.textContent='Enter the amount you closed them for.';return}
+    closeDlg();
+    const ex={packages:ids,amount,monthly,closedAt:val(d,'#cd')||today(),closeNotes:val(d,'#cn')};
+    if(l.status==='closed'){safe(put('leads',{...l,...ex}),'the close');toast('Close updated')}
+    else{setStatus(l,'closed',ex);setTimeout(()=>toast(`${l.name||'Lead'} closed for ${money(amount)}`,null),50);
+      setTimeout(()=>{const fresh=leads.find(x=>x.id===l.id)||{...l,...ex,status:'closed'};if(admin())askInvoice(fresh)},400)}}}
+
+function askInvoice(l){const d=openDlg(`<p class="eyebrow">Next step</p><h2>Invoice ${esc(l.name||'this client')} now?</h2>
+  <p>Closed for ${money(l.amount)}${l.monthly?' plus '+money(l.monthly)+'/mo':''}.</p>
+  <div class="acts"><button class="btn" id="dep">Invoice the 50% deposit</button><button class="ghost" id="full">Invoice the full amount</button><button class="link" id="x">Later</button></div>`);
+  d.querySelector('#x').onclick=closeDlg;d.querySelector('#dep').onclick=()=>invoiceDialog(newInvoice(l,'deposit'));d.querySelector('#full').onclick=()=>invoiceDialog(newInvoice(l,'full'))}
+
+function leadDialog(l){const isNew=!l;l=l||{id:uid(),status:'new',createdAt:new Date().toISOString()};
+  const iv=admin()?invoices.filter(i=>i.leadId===l.id):[];
+  const d=openDlg(`<p class="eyebrow">${isNew?'New lead':esc(STAGES.find(s=>s.id===l.status)?.label||'')}</p><h2>${isNew?'Add a lead':esc(l.name||'Lead')}</h2>
+  <div class="row"><div><label for="n">Name</label><input id="n" class="in" value="${esc(l.name||'')}" autocomplete="off"></div>
+  <div><label for="b">Business</label><input id="b" class="in" value="${esc(l.business||'')}"></div>
+  <div><label for="p">Phone</label><input id="p" class="in" type="tel" value="${esc(l.phone||'')}"></div>
+  <div><label for="em">Email</label><input id="em" class="in" type="email" value="${esc(l.email||'')}"></div>
+  <div><label for="tr">Trade / industry</label><input id="tr" class="in" value="${esc(l.trade||'')}" placeholder="HVAC, plumbing, landscaping…"></div>
+  <div><label for="so">Where they came from</label><input id="so" class="in" value="${esc(l.source||'')}" placeholder="Referral, website, cold call…"></div></div>
+  <div class="row"><div><label for="as">Assigned to</label><select id="as" class="in"><option value="">Nobody yet</option>${people.filter(p=>admin()||p.id===me.id||p.id===l.assignedTo).map(p=>`<option value="${p.id}" ${p.id===(isNew&&!admin()?me.id:l.assignedTo)?'selected':''}>${esc(p.name)}${p.id===me.id?' (me)':''}</option>`).join('')}</select></div><div>
+  <label for="st">Stage</label><select id="st" class="in">${STAGES.map(s=>`<option value="${s.id}" ${s.id===l.status?'selected':''}>${s.label}</option>`).join('')}</select></div></div>
+  <label for="no">Notes</label><textarea id="no" class="in">${esc(l.notes||'')}</textarea>
+  ${l.status==='closed'?`<p class="note">Closed ${esc(fmtD(l.closedAt))}${l.closedBy?' by '+esc(personName(l.closedBy)):''}${l.amount!=null?' for '+money(l.amount)+(l.monthly?' + '+money(l.monthly)+'/mo':''):''}: ${esc((l.packages||[]).map(i=>pk(i)?.n).filter(Boolean).join(', '))}</p>`:''}
+  ${(l.status==='appointment'||l.status==='callback')&&l.when?`<p class="note">${l.status==='appointment'?esc(l.apptType||'Appointment'):'Call back'}: ${esc(fmtDT(l.when))}</p>`:''}
+  ${iv.length?`<label>Invoices</label>${iv.map(i=>`<button type="button" class="ghost" data-inv="${esc(i.id)}" style="margin:0 6px 6px 0">${esc(i.number)} · ${money(invTotal(i))} · ${esc(i.status)}</button>`).join('')}`:''}
+  <p class="err" id="e" hidden></p>
+  <div class="acts"><button class="btn" id="ok">${isNew?'Add lead':'Save'}</button>
+  ${!isNew&&admin()?`<button class="ghost" id="inv">Create invoice</button>`:''}
+  ${!isNew&&l.status==='closed'&&(admin()||l.closedBy===me.id)?`<button class="ghost" id="ec">Edit close</button>`:''}
+  ${!isNew&&(l.status==='appointment'||l.status==='callback')?`<button class="ghost" id="et">Change time</button>`:''}
+  <span class="grow"></span>${!isNew&&admin()?`<button class="link danger" id="del">Delete</button>`:''}<button class="link" id="x">Cancel</button></div>`);
+  d.querySelector('#x').onclick=closeDlg;
+  d.querySelectorAll('[data-inv]').forEach(b=>b.onclick=()=>invoiceDialog(invoices.find(i=>i.id===b.dataset.inv)));
+  const collect=()=>({...l,assignedTo:val(d,'#as')?Number(val(d,'#as')):null,name:val(d,'#n'),business:val(d,'#b'),phone:val(d,'#p'),email:val(d,'#em'),trade:val(d,'#tr'),source:val(d,'#so'),notes:d.querySelector('#no').value});
+  d.querySelector('#ok').onclick=()=>{const n=collect(),st=val(d,'#st');
+    if(!n.name&&!n.business&&!n.phone){const e=d.querySelector('#e');e.hidden=false;e.textContent='Add at least a name, business or phone.';return}
+    if(st!==l.status&&!isNew){safe(put('leads',n),'the lead');closeDlg();moveLead(n,st);return}
+    if(isNew&&st!=='new'){n.status='new';safe(put('leads',n),'the lead');closeDlg();moveLead(n,st);return}
+    closeDlg();safe(put('leads',n),'the lead');toast(isNew?'Lead added':'Saved')};
+  d.querySelector('#inv')?.addEventListener('click',()=>{safe(put('leads',collect()),'the lead');invoiceDialog(newInvoice(collect(),l.status==='closed'&&!iv.length?'deposit':'blank'))});
+  d.querySelector('#ec')?.addEventListener('click',()=>closeDialog(collect()));
+  d.querySelector('#et')?.addEventListener('click',()=>timeDialog(collect(),l.status));
+  d.querySelector('#del')?.addEventListener('click',()=>{const copy={...l};closeDlg();safe(del('leads',l.id),'the delete');toast('Lead deleted',()=>safe(put('leads',copy),'the undo'))})}
+
+/* ---------- invoices ---------- */
+const invTotal=i=>(i.items||[]).reduce((s,x)=>s+(+x.qty||0)*(+x.price||0),0);
+function newInvoice(l,kind){const one=(l.packages||[]).filter(i=>!pk(i)?.m),mon=(l.packages||[]).filter(i=>pk(i)?.m);
+  let items=[];const amt=+l.amount||0;
+  if(kind==='deposit'&&amt)items=[{d:'50% deposit to start: '+(one.map(i=>pk(i).n).join(', ')||'project'),qty:1,price:Math.round(amt*50)/100}];
+  else if(kind==='full'&&amt)items=[{d:one.map(i=>pk(i).n).join(', ')||'Project',qty:1,price:amt}];
+  if(kind==='full'||kind==='deposit'){}
+  if(!items.length)items=[{d:'',qty:1,price:''}];
+  return {id:uid(),leadId:l.id,client:l.name||'',business:l.business||'',email:l.email||'',number:'',issued:today(),due:addDays(today(),settings.terms?+settings.terms:7),items,payLink:settings.payLink||'',note:'',status:'draft',kind,_new:true,_mon:mon}}
+function invoiceDialog(inv){inv=JSON.parse(JSON.stringify(inv));const isNew=!!inv._new;delete inv._new;const mon=inv._mon||[];delete inv._mon;
+  const l=leads.find(x=>x.id===inv.leadId);
+  const d=openDlg(`<p class="eyebrow">${inv.number?'Invoice '+esc(inv.number)+' · '+esc(inv.status):'New invoice · draft'}</p><h2>${isNew?'New invoice':'Invoice'} for ${esc(inv.business||inv.client||'client')}</h2>
+  <div class="row"><div><label for="ic">Bill to (name)</label><input id="ic" class="in" value="${esc(inv.client)}"></div>
+  <div><label for="ib">Business</label><input id="ib" class="in" value="${esc(inv.business)}"></div>
+  <div><label for="ie">Send to (email)</label><input id="ie" class="in" type="email" value="${esc(inv.email)}"></div>
+  <div><label for="idue">Due date</label><input id="idue" class="in" type="date" value="${esc(inv.due)}"></div></div>
+  <label>Fill from the close</label><div class="chips">${l&&l.amount?`<button type="button" data-k="deposit">50% deposit</button><button type="button" data-k="balance">50% balance</button><button type="button" data-k="full">Full amount</button>`:''}${l&&l.monthly?`<button type="button" data-k="monthly">First month (${money(l.monthly)})</button>`:''}<button type="button" data-k="line">+ Add line</button></div>
+  <label>Line items</label><div class="items" id="items"></div>
+  <div class="tot"><span>Amount due</span><span id="tot"></span></div>
+  <label for="ipl">Whop pay link</label><input id="ipl" class="in" value="${esc(inv.payLink)}" placeholder="https://whop.com/checkout/plan_…">
+  <details class="note"><summary style="cursor:pointer;font-weight:700">How to make a Whop link for <span id="amt"></span></summary><ol style="margin:6px 0 0;padding-left:20px"><li>In your Whop dashboard, open the product you use for client payments (or create one, such as "Client invoice").</li><li>Add a pricing plan: one-time payment, price = the amount due above. Name it with the invoice number so you can find it.</li><li>Copy the plan's checkout link (it looks like whop.com/checkout/plan_…) and paste it above.</li></ol><p style="margin:6px 0 0">The email shows it as a Pay now button. When Whop says they paid, mark the invoice paid here.</p></details>
+  <label for="inote">Note to the client</label><textarea id="inote" class="in" placeholder="Thanks for choosing us…">${esc(inv.note)}</textarea>
+  <details style="margin-top:12px"><summary style="cursor:pointer;font-weight:700">Preview the email</summary><div class="preview" id="pv"></div></details>
+  <p class="err" id="e" hidden></p>
+  <div class="acts"><button class="btn" id="send">${emailReady?'Send by email':'Copy email to send'}</button><button class="ghost" id="save">Save${inv.status==='draft'?' draft':''}</button>
+  ${inv.status==='sent'?'<button class="ghost" id="paid">Mark paid</button>':''}${inv.status==='paid'?'<button class="ghost" id="unpaid">Mark unpaid</button>':''}
+  <span class="grow"></span>${!isNew&&inv.status!=='void'?'<button class="link danger" id="void">Void</button>':''}<button class="link" id="x">Close</button></div>`,true);
+  const items=d.querySelector('#items');
+  const drawItems=()=>{items.innerHTML=inv.items.map((x,i)=>`<div class="it"><input class="in" data-f="d" data-i="${i}" value="${esc(x.d)}" placeholder="Description" aria-label="Description"><input class="in" data-f="qty" data-i="${i}" value="${esc(x.qty)}" inputmode="decimal" aria-label="Quantity"><input class="in" data-f="price" data-i="${i}" value="${esc(x.price)}" inputmode="decimal" placeholder="Price" aria-label="Price"><button type="button" class="link" data-rm="${i}" aria-label="Remove line">✕</button></div>`).join('');sync()};
+  const sync=()=>{d.querySelector('#tot').textContent=money(invTotal(inv));d.querySelector('#amt').textContent=money(invTotal(inv));d.querySelector('#pv').textContent=emailText(read())};
+  const read=()=>({...inv,client:val(d,'#ic'),business:val(d,'#ib'),email:val(d,'#ie'),due:val(d,'#idue'),payLink:val(d,'#ipl'),note:d.querySelector('#inote').value});
+  items.addEventListener('input',e=>{const t=e.target;if(t.dataset.f){let v=t.value;if(t.dataset.f!=='d')v=v.replace(/[$,]/g,'');inv.items[+t.dataset.i][t.dataset.f]=v;sync()}});
+  items.addEventListener('click',e=>{const r=e.target.dataset.rm;if(r!=null){inv.items.splice(+r,1);if(!inv.items.length)inv.items.push({d:'',qty:1,price:''});drawItems()}});
+  d.querySelectorAll('input:not(.items input),textarea').forEach(x=>x.addEventListener('input',sync));
+  const oneNames=()=>(l.packages||[]).filter(i=>!pk(i)?.m).map(i=>pk(i).n).join(', ')||'Project';
+  d.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{const k=b.dataset.k,a=+l?.amount||0;
+    const blank=inv.items.length===1&&!inv.items[0].d&&!inv.items[0].price;if(blank)inv.items=[];
+    if(k==='deposit')inv.items.push({d:'50% deposit to start: '+oneNames(),qty:1,price:Math.round(a*50)/100});
+    if(k==='balance')inv.items.push({d:'Remaining 50% balance: '+oneNames(),qty:1,price:Math.round(a*50)/100});
+    if(k==='full')inv.items.push({d:oneNames(),qty:1,price:a});
+    if(k==='monthly')inv.items.push({d:'Monthly plan, first month: '+((l.packages||[]).filter(i=>pk(i)?.m).map(i=>pk(i).n).join(', ')||'support'),qty:1,price:+l.monthly});
+    if(k==='line')inv.items.push({d:'',qty:1,price:''});drawItems()});
+  drawItems();
+  const err=m=>{const e=d.querySelector('#e');e.hidden=!m;e.textContent=m||''};
+  const clean=o=>({...o,items:o.items.filter(x=>x.d||x.price).map(x=>({d:x.d,qty:+x.qty||1,price:+x.price||0}))});
+  d.querySelector('#x').onclick=closeDlg;
+  d.querySelector('#save').onclick=()=>{const o=clean(read());if(!o.items.length)return err('Add at least one line item.');closeDlg();safe(put('invoices',o).then(x=>x&&toast(`Invoice ${x.number} saved`)),'the invoice')};
+  d.querySelector('#paid')?.addEventListener('click',()=>{const o={...clean(read()),status:'paid',paidAt:today()};safe(put('invoices',o),'the invoice');closeDlg();toast(`${o.number} marked paid`)});
+  d.querySelector('#unpaid')?.addEventListener('click',()=>{const o={...clean(read()),status:'sent'};delete o.paidAt;safe(put('invoices',o),'the invoice');closeDlg();toast(`${o.number} marked unpaid`)});
+  d.querySelector('#void')?.addEventListener('click',()=>{const before=JSON.parse(JSON.stringify(inv));const o={...clean(read()),status:'void'};safe(put('invoices',o),'the invoice');closeDlg();toast(`${o.number} voided`,()=>safe(put('invoices',before),'the undo'))});
+  d.querySelector('#send').onclick=async()=>{let o=clean(read());
+    if(!o.items.length)return err('Add at least one line item.');if(!(invTotal(o)>0))return err('The amount due must be more than $0.');
+    if(!/^\S+@\S+\.\S+$/.test(o.email))return err('Add the client\'s email address.');
+    if(o.payLink&&!isHttps(o.payLink))return err('The pay link must start with https://');
+    if(!o.payLink&&!settings.payInstructions)return err('Add a Whop pay link, or add how to pay in Settings, so the client knows how to pay.');
+    const btn=d.querySelector('#send');btn.disabled=true;btn.textContent=emailReady?'Sending…':'Saving…';
+    let saved;try{saved=await put('invoices',o)}catch(e){btn.disabled=false;btn.textContent=emailReady?'Send by email':'Copy email to send';return err(e.message)}
+    inv.id=saved.id;inv.number=saved.number;o={...o,id:saved.id,number:saved.number};
+    const subj=`Invoice ${o.number} from ${settings.bizName||'Commonwealth AI Integrations'}: ${money(invTotal(o))} due ${fmtD(o.due)}`;
+    if(emailReady){try{const r=await api({a:'sendInvoice',id:o.id,subject:subj,text:emailText(o),html:emailHTML(o)});upsert(invoices,r.invoice);render();closeDlg();toast(`${o.number} sent to ${o.email}`)}
+      catch(e){btn.disabled=false;btn.textContent='Send by email';err('Email did not send: '+e.message+' You can copy it instead.');mailFallback(d,o,subj)}}
+    else{btn.hidden=true;mailFallback(d,o,subj)}};
+}
+function mailFallback(d,o,subj){const text=emailText(o);
+  const box=document.createElement('div');box.innerHTML=`<label>Subject</label><div class="preview"></div><label>Email to ${esc(o.email)}</label><div class="preview"></div><div class="acts"><button class="btn" type="button" data-c="1">Copy email</button><a class="ghost" style="text-decoration:none" href="mailto:${encodeURIComponent(o.email)}?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(text)}">Open in mail app</a><button class="ghost" type="button" data-s="1">I sent it: mark as sent</button></div>`;
+  const pv=box.querySelectorAll('.preview');pv[0].textContent=subj;pv[1].textContent=text;
+  d.querySelector('.acts').before(box);box.scrollIntoView({behavior:'smooth',block:'start'});
+  box.querySelector('[data-c]').onclick=async e=>{try{await navigator.clipboard.writeText('Subject: '+subj+'\n\n'+text);e.target.textContent='Copied'}catch(x){e.target.textContent='Select the text above and copy it'}};
+  box.querySelector('[data-s]').onclick=()=>{const s={...o,status:'sent',sentAt:new Date().toISOString()};closeDlg();safe(put('invoices',s).then(()=>toast(`${o.number} marked as sent`)),'the invoice')}}
+function emailText(o){const biz=settings.bizName||'Commonwealth AI Integrations';
+  return `Hi ${(o.client||'there').split(' ')[0]},\n\n${o.note?o.note+'\n\n':''}Here is invoice ${o.number||'CW-____'} from ${biz}.\n\n${o.items.filter(x=>x.d||x.price).map(x=>`${x.d||'Item'}${+x.qty>1?' x'+x.qty:''}: ${money((+x.qty||1)*(+x.price||0))}`).join('\n')}\n\nAmount due: ${money(invTotal(o))}\nDue by: ${fmtD(o.due)}\n\n${o.payLink?'Pay securely through Whop: '+o.payLink+'\n\n':''}${settings.payInstructions?settings.payInstructions+'\n\n':''}Thank you,\n${settings.signature||biz}${settings.phone?'\n'+settings.phone:''}`}
+function emailHTML(o){const biz=esc(settings.bizName||'Commonwealth AI Integrations');
+  const rows=o.items.map(x=>`<tr><td style="padding:8px 0;border-bottom:1px solid #e2e8f0">${esc(x.d||'Item')}${+x.qty>1?' × '+esc(x.qty):''}</td><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;text-align:right">${esc(money((+x.qty||1)*(+x.price||0)))}</td></tr>`).join('');
+  return `<div style="font-family:Arial,sans-serif;color:#0f172a;max-width:560px"><p>Hi ${esc((o.client||'there').split(' ')[0])},</p>${o.note?`<p>${esc(o.note).replace(/\n/g,'<br>')}</p>`:''}<p>Here is invoice <b>${esc(o.number)}</b> from ${biz}.</p><table style="width:100%;border-collapse:collapse">${rows}<tr><td style="padding:10px 0;font-weight:bold">Amount due</td><td style="padding:10px 0;text-align:right;font-weight:bold">${esc(money(invTotal(o)))}</td></tr></table><p>Due by ${esc(fmtD(o.due))}</p>${isHttps(o.payLink)?`<p><a href="${esc(o.payLink)}" style="display:inline-block;background:#2563eb;color:#fff;padding:12px 22px;border-radius:999px;text-decoration:none;font-weight:bold">Pay now</a></p>`:''}${settings.payInstructions?`<p>${esc(settings.payInstructions).replace(/\n/g,'<br>')}</p>`:''}<p>Thank you,<br>${esc(settings.signature||settings.bizName||'Commonwealth AI Integrations')}${settings.phone?'<br>'+esc(settings.phone):''}</p></div>`}
+
+function renderInvoices(){const q=$('#q').value.trim().toLowerCase();
+  const list=invoices.filter(i=>!q||[i.number,i.client,i.business,i.email].join(' ').toLowerCase().includes(q)).sort((a,b)=>String(b.number).localeCompare(String(a.number)));
+  const pill=s=>({draft:'<span class="tag t-am">Draft</span>',sent:'<span class="tag t-rd">Unpaid</span>',paid:'<span class="tag t-ok">Paid</span>',void:'<span class="tag">Void</span>'}[s]||esc(s));
+  const over=i=>i.status==='sent'&&i.due&&i.due<today();
+  $('#main').innerHTML=`<div class="list">${list.length?`<table class="stack"><thead><tr><th>Invoice</th><th>Client</th><th>Status</th><th>Due</th><th class="n">Amount</th></tr></thead><tbody>${list.map(i=>`<tr data-id="${esc(i.id)}"><td><b>${esc(i.number)}</b></td><td>${esc(i.business||i.client)}${i.business&&i.client?`<div class="sub">${esc(i.client)}</div>`:''}</td><td>${pill(i.status)}${over(i)?' <span class="tag t-rd">Overdue</span>':''}</td><td>${esc(fmtD(i.due))}</td><td class="n">${esc(money(invTotal(i)))}</td></tr>`).join('')}</tbody></table>`:`<p class="empty" style="font-size:15px;padding:40px">No invoices yet. Close a lead, then invoice them from the lead or right after closing.</p>`}</div>`;
+  $('#main').querySelectorAll('tbody tr').forEach(r=>r.onclick=()=>invoiceDialog(invoices.find(i=>i.id===r.dataset.id)))}
+
+function settingsDialog(){const s=settings;const d=openDlg(`<p class="eyebrow">Settings</p><h2>Invoice details</h2>
+  <label for="s1">Business name on invoices</label><input id="s1" class="in" value="${esc(s.bizName||'Commonwealth AI Integrations')}">
+  <div class="row"><div><label for="s2">Sign-off name</label><input id="s2" class="in" value="${esc(s.signature||'')}" placeholder="Maddox"></div>
+  <div><label for="s3">Phone on invoices</label><input id="s3" class="in" value="${esc(s.phone||'')}"></div></div>
+  <label for="s4">Default Whop pay link (optional)</label><input id="s4" class="in" value="${esc(s.payLink||'')}" placeholder="https://whop.com/checkout/plan_…">
+  <label for="s5">How to pay (shown on every invoice)</label><textarea id="s5" class="in" placeholder="Pay securely by card through Whop with the Pay now link.">${esc(s.payInstructions||'')}</textarea>
+  <label for="s6">Days until due</label><input id="s6" class="in" inputmode="numeric" value="${esc(s.terms||7)}" style="max-width:140px">
+  <p class="note">${emailReady?'Email sending is on: invoices go out from the CRM.':'Email sending is not set up yet, so invoices are copied and sent from your own email. To turn it on, add RESEND_API_KEY and CRM_FROM_EMAIL in Vercel.'}</p>
+  <div class="acts"><button class="btn" id="ok">Save</button><button class="link" id="x">Cancel</button></div>`);
+  d.querySelector('#x').onclick=closeDlg;
+  d.querySelector('#ok').onclick=()=>{const p=val(d,'#s4');if(p&&!isHttps(p)){toast('The pay link must start with https://');return}
+    safe(putSettings({bizName:val(d,'#s1'),signature:val(d,'#s2'),phone:val(d,'#s3'),payLink:p,payInstructions:d.querySelector('#s5').value.trim(),terms:parseInt(val(d,'#s6'))||7}),'settings');closeDlg();toast('Settings saved')}}
+
+/* ---------- team ---------- */
+function teamDialog(){const roleName={owner:'Owner',admin:'Admin',rep:'Sales rep'};
+  const rows=team.map(u=>`<tr data-id="${u.id}"><td><b>${esc(u.name)}</b><div class="sub">${esc(u.email)}</div></td><td>${u.role==='owner'?'Owner':`<select class="in" data-f="role" ${me.role!=='owner'&&u.role==='admin'?'disabled':''}><option value="rep" ${u.role==='rep'?'selected':''}>Sales rep</option>${me.role==='owner'||u.role==='admin'?`<option value="admin" ${u.role==='admin'?'selected':''}>Admin</option>`:''}</select>`}</td><td>${u.role==='owner'?'<span class="tag t-ok">Active</span>':u.status==='pending'?`<button class="btn" data-f="approve">Approve</button>`:u.status==='active'?`<button class="ghost" data-f="disable">Turn off</button>`:`<button class="ghost" data-f="enable">Turn on</button>`}${u.role!=='owner'&&me.role==='owner'?` <button class="link danger" data-f="remove">Delete</button>`:''}</td></tr>`).join('');
+  const d=openDlg(`<p class="eyebrow">Team</p><h2>Who can use the CRM</h2>
+  <p class="note">New people sign up at <b>${esc(location.origin)}/crm</b>, then show up here to approve. Sales reps see and work every lead and their own sales, but not invoices, settings or other people's deal amounts. Admins see everything.</p>
+  <table class="team stack" style="margin-top:10px"><thead><tr><th>Person</th><th>Role</th><th>Access</th></tr></thead><tbody>${rows}</tbody></table>
+  <div class="acts"><button class="link" id="x">Close</button></div>`,true);
+  d.querySelector('#x').onclick=closeDlg;
+  const act=async(id,body)=>{try{const r=await api({a:'setUser',id,...body});team=r.team;await refresh();teamDialog()}catch(e){toast(e.message)}};
+  d.querySelectorAll('tbody tr').forEach(tr=>{const id=+tr.dataset.id;
+    tr.querySelector('[data-f=role]')?.addEventListener('change',e=>act(id,{role:e.target.value}));
+    tr.querySelector('[data-f=approve]')?.addEventListener('click',()=>act(id,{status:'active'}));
+    tr.querySelector('[data-f=enable]')?.addEventListener('click',()=>act(id,{status:'active'}));
+    tr.querySelector('[data-f=disable]')?.addEventListener('click',()=>act(id,{status:'disabled'}));
+    tr.querySelector('[data-f=remove]')?.addEventListener('click',e=>{if(e.target.dataset.sure)act(id,{remove:true});else{e.target.dataset.sure=1;e.target.textContent='Click again to delete'}})})}
+
+/* ---------- sign in ---------- */
+function showAuth(needSetup,mode){me=null;$('#app').hidden=true;closeDlg();mode=mode||(needSetup?'setup':'login');
+  const box=$('#authBox');
+  box.innerHTML=`<form class="auth" novalidate><p class="eyebrow">Commonwealth AI Integrations</p><h1>${mode==='login'?'Sign in to the CRM':mode==='setup'?'Set up the CRM':'Ask for access'}</h1>
+  ${mode==='setup'?'<p class="note">This is the first account, so it becomes the owner. Enter the setup code from Vercel (CRM_SETUP_CODE).</p>':''}
+  ${mode==='signup'?'<p class="note">The owner approves new accounts before you can sign in.</p>':''}
+  ${mode!=='login'?'<label for="an">Your name</label><input id="an" class="in" autocomplete="name">':''}
+  <label for="ae">Email</label><input id="ae" class="in" type="email" autocomplete="email">
+  <label for="ap">Password</label><input id="ap" class="in" type="password" autocomplete="${mode==='login'?'current-password':'new-password'}">${mode!=='login'?'<p class="note">At least 10 characters.</p>':''}
+  ${mode==='setup'?'<label for="ac">Setup code</label><input id="ac" class="in" autocomplete="off">':''}
+  <p class="err" id="ae2" hidden></p>
+  <button class="btn" type="submit">${mode==='login'?'Sign in':mode==='setup'?'Create the owner account':'Request access'}</button>
+  ${mode==='login'?'<p class="note" style="text-align:center">New here? <button type="button" class="link" id="toSign">Ask for access</button></p>':mode==='signup'?'<p class="note" style="text-align:center"><button type="button" class="link" id="toLog">Back to sign in</button></p>':''}</form>`;
+  const f=box.querySelector('form');setTimeout(()=>f.querySelector('input')?.focus(),30);
+  box.querySelector('#toSign')?.addEventListener('click',()=>showAuth(false,'signup'));
+  box.querySelector('#toLog')?.addEventListener('click',()=>showAuth(false,'login'));
+  f.onsubmit=async e=>{e.preventDefault();const er=f.querySelector('#ae2'),b=f.querySelector('[type=submit]');er.hidden=true;b.disabled=true;
+    const g=id=>f.querySelector(id)?.value.trim()||'';
+    try{if(mode==='login'){await api({a:'login',email:g('#ae'),password:f.querySelector('#ap').value});await boot()}
+      else{const r=await api({a:'signup',name:g('#an'),email:g('#ae'),password:f.querySelector('#ap').value,setupCode:g('#ac')});
+        if(r.signedIn)await boot();else{box.innerHTML='<div class="auth"><h1>Request sent</h1><p>The owner will approve your account. Then sign in here.</p><button class="btn" id="bk">Back to sign in</button></div>';box.querySelector('#bk').onclick=()=>showAuth(false,'login')}}}
+    catch(x){er.hidden=false;er.textContent=x.message;b.disabled=false}}}
+
+/* ---------- shell ---------- */
+function render(){if(!me)return;renderFigs();if(tab==='leads'||!admin())renderBoard();else renderInvoices()}
+function setTab(t){tab=t;$('#tabLeads').setAttribute('aria-current',t==='leads');$('#tabInv').setAttribute('aria-current',t==='inv');$('#addLead').hidden=t!=='leads';$('#who').hidden=t!=='leads';render()}
+$('#tabLeads').onclick=()=>setTab('leads');$('#tabInv').onclick=()=>setTab('inv');
+$('#q').addEventListener('input',()=>render());
+$('#who').addEventListener('change',()=>render());
+$('#addLead').onclick=()=>leadDialog(null);
+$('#openSet').onclick=settingsDialog;
+$('#openTeam').onclick=teamDialog;
+$('#signOut').onclick=async()=>{try{await api({a:'logout'})}catch(e){}showAuth(false,'login')};
+$('#main').addEventListener('click',e=>{const c=e.target.closest('.lead');if(c)leadDialog(leads.find(l=>l.id===c.dataset.id))});
+
+function apply(j){me=j.me;leads=j.leads||[];people=j.people||[];settings=j.settings||{};invoices=j.invoices||[];team=j.team||[];emailReady=!!j.emailReady;
+  const pending=team.filter(u=>u.status==='pending').length;
+  $('#tabInv').hidden=!admin();$('#openSet').hidden=!admin();$('#openTeam').hidden=!admin();
+  $('#openTeam').textContent=pending?`Team (${pending} waiting)`:'Team';
+  if(!admin()&&tab!=='leads')tab='leads'}
+async function getBoot(){const r=await fetch('/api/crm?a=boot',{credentials:'same-origin',cache:'no-store'});let j={};try{j=await r.json()}catch(e){}
+  if(r.status===401)return {auth:true,needSetup:!!j.needSetup};if(!r.ok)throw new Error(j.error||'The CRM server did not answer.');return j}
+async function boot(){let j;try{j=await getBoot()}catch(e){$('#authBox').innerHTML='';$('#app').hidden=false;$('#banner').hidden=false;$('#banner').textContent=e.message;return}
+  if(j.auth)return showAuth(j.needSetup);
+  $('#authBox').innerHTML='';$('#app').hidden=false;$('#banner').hidden=true;apply(j);loaded=true;setTab(tab)}
+async function refresh(){if(!me||dragging)return;try{const j=await getBoot();if(j.auth)return showAuth(false);apply(j);render()}catch(e){}}
+setInterval(()=>{if(document.visibilityState==='visible')refresh()},15000);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refresh()});
+boot();
+}
+</script>
+</body>
+</html>

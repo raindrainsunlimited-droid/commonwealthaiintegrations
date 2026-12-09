@@ -12,3 +12,15 @@ Import this repo in Vercel (Add New → Project). Framework preset: **Other**. N
 ## Contact form
 The quote form sends through Formspree. Create a form at formspree.io, copy its endpoint
 (looks like `https://formspree.io/f/xxxxxxxx`) and paste it into `FORM_ENDPOINT` near the bottom of `index.html`.
+
+## CRM (`/crm`)
+Private sales CRM for the team: a leads board (drag and drop), closes with packages and amount, invoices with Whop pay links, and logins with roles.
+
+- Page: `crm/index.html`. API: `api/crm.js` (one Vercel function), helpers in `api/_lib/`.
+- Database: Neon Postgres, connected in Vercel → Storage (adds `DATABASE_URL`). Tables are created on first use.
+- Environment variables (Vercel → Settings → Environment Variables):
+  - `DATABASE_URL`: added by the Neon connection.
+  - `CRM_SESSION_SECRET`: long random string that signs sign-in cookies.
+  - `CRM_SETUP_CODE`: needed once, to create the first (owner) account at `/crm`.
+  - Optional email sending: `RESEND_API_KEY` and `CRM_FROM_EMAIL` (e.g. `Commonwealth AI Integrations <invoices@cwintegrations.ai>`, domain verified in Resend), `CRM_REPLY_TO`. Without them, invoices are copied and sent from your own email.
+- Roles: owner (first account), admin (everything), sales rep (all leads and their own sales; no invoices, settings or other people's deal amounts). New people sign up at `/crm` and the owner or an admin approves them under Team.
