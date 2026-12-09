@@ -12,6 +12,8 @@ import {
 
 const STATUSES = ['new', 'no_answer', 'callback', 'appointment', 'no_show', 'not_interested', 'closed'];
 const MONEY = ['amount', 'monthly', 'closeNotes'];
+// Per-item prices are money too: reps see only the item names on others' closes.
+function hideItemPrices(l) { if (Array.isArray(l.items)) l.items = l.items.map((x) => ({ n: x.n, m: x.m, p: null })); }
 
 class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 const fail = (status, msg) => { throw new HttpError(status, msg); };
@@ -24,7 +26,7 @@ function leadOut(row, me) {
   const l = { ...row.data, id: row.id, status: row.status, assignedTo: row.assigned_to, closedBy: row.closed_by,
     createdAt: row.created_at, updatedAt: row.updated_at };
   // Reps see the money only on deals they closed themselves.
-  if (!isAdmin(me) && row.closed_by !== me.id) for (const k of MONEY) delete l[k];
+  if (!isAdmin(me) && row.closed_by !== me.id) { for (const k of MONEY) delete l[k]; hideItemPrices(l); }
   return l;
 }
 
@@ -62,7 +64,8 @@ function cleanLead(input) {
     name: str(input.name, 120), business: str(input.business, 160), phone: str(input.phone, 40),
     email: str(input.email, 160), trade: str(input.trade, 80), source: str(input.source, 120),
     notes: str(input.notes, 5000), when: str(input.when, 30), apptType: str(input.apptType, 60),
-    packages: Array.isArray(input.packages) ? input.packages.map((p) => str(p, 40)).filter(Boolean).slice(0, 40) : [],
+    packages: Array.isArray(input.packages) ? input.packages.map((p) => str(p, 120)).filter(Boolean).slice(0, 40) : [],
+    items: Array.isArray(input.items) ? input.items.slice(0, 40).map((x) => ({ n: str(x?.n, 120), p: num(x?.p), m: Boolean(x?.m) })).filter((x) => x.n) : [],
     amount: num(input.amount), monthly: num(input.monthly), closedAt: str(input.closedAt, 10),
     closeNotes: str(input.closeNotes, 3000),
     history: Array.isArray(input.history) ? input.history.slice(-40).map((h) => ({ at: str(h?.at, 40), to: str(h?.to, 20), by: str(h?.by, 80) })) : [],
@@ -85,6 +88,8 @@ async function saveLead(me, input) {
   // A rep can't change the money on someone else's close.
   if (!isAdmin(me) && old && old.closed_by && old.closed_by !== me.id && status === 'closed') {
     for (const k of MONEY) data[k] = old.data[k] ?? (k === 'closeNotes' ? '' : null);
+    data.items = old.data.items || [];
+    data.packages = old.data.packages || [];
   }
   if (status === 'closed' && (data.amount === null || !data.packages.length)) fail(400, 'A closed lead needs the packages and the amount.');
 
@@ -245,7 +250,8 @@ export default async function handler(req, res) {
       if (!isAdmin(me)) fail(403, 'Only the owner and admins can change settings.');
       const s = body.settings || {};
       const v = { bizName: str(s.bizName, 120), signature: str(s.signature, 120), phone: str(s.phone, 40),
-        payLink: str(s.payLink, 500), payInstructions: str(s.payInstructions, 2000), terms: Math.min(Math.max(parseInt(s.terms) || 7, 0), 120) };
+        payLink: str(s.payLink, 500), payInstructions: str(s.payInstructions, 2000), terms: Math.min(Math.max(parseInt(s.terms) || 7, 0), 120),
+        packages: Array.isArray(s.packages) ? s.packages.slice(0, 60).map((x) => ({ n: str(x?.n, 120), m: x?.m ? 1 : 0 })).filter((x) => x.n) : [] };
       if (v.payLink && !/^https:\/\/\S+$/i.test(v.payLink)) fail(400, 'The pay link must start with https://');
       await q("insert into crm_settings (key, value) values ('main', $1) on conflict (key) do update set value = excluded.value", [JSON.stringify(v)]);
       out = { settings: v };

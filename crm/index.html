@@ -79,6 +79,12 @@ textarea.in{min-height:80px;resize:vertical}
 .pk label:has(input:checked){border-color:var(--ac);background:var(--el)}
 .pk small{display:block;color:var(--mu);font-weight:600}
 .pk input{margin-top:3px;width:16px;height:16px;flex:none}
+.deal{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.dr{display:grid;grid-template-columns:28px minmax(0,1fr) auto 120px;gap:8px;align-items:center;border:1px solid var(--bd);border-radius:10px;padding:6px 8px}
+.dr.on{border-color:var(--ac);background:var(--el)}
+.dr .ck{margin:0;display:flex}.dr .ck input{width:18px;height:18px}
+.dr .dn{font-weight:600}.dr .mo{margin:0;display:flex;gap:4px;align-items:center;font-size:13px;color:var(--mu);font-weight:600;white-space:nowrap}
+.dr .dp{padding:7px 9px}.dr .dp:disabled{opacity:.5}
 .items .it{display:grid;grid-template-columns:minmax(0,1fr) 64px 110px 36px;gap:6px;margin-bottom:6px}
 .tot{display:flex;justify-content:space-between;font-size:18px;font-weight:800;border-top:1px solid var(--bd);padding-top:10px;margin-top:8px}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
@@ -95,7 +101,7 @@ textarea.in{min-height:80px;resize:vertical}
 .team td{vertical-align:middle}.team select{min-height:36px}
 @media (max-width:900px){.figs{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:600px){.board{grid-template-columns:minmax(0,1fr);overflow-x:visible}.col{max-height:none;min-height:0}
-.row,.pk{grid-template-columns:minmax(0,1fr)}.items .it{grid-template-columns:minmax(0,1fr) 54px 92px 36px}
+.row,.pk{grid-template-columns:minmax(0,1fr)}.dr{grid-template-columns:28px minmax(0,1fr) 96px}.dr .mo{grid-column:2}.items .it{grid-template-columns:minmax(0,1fr) 54px 92px 36px}
 .search{width:100%}header .grow{display:none}
 table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mu);font-weight:700}.stack td:empty{display:none}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -134,7 +140,16 @@ const STAGES=[
  {id:'no_show',label:'No show',hint:'Missed the appointment',c:'#fb7185'},
  {id:'not_interested',label:'Not interested',hint:'Said no for now',c:'#64748b'},
  {id:'closed',label:'Closed',hint:'Sold. Invoice them',c:'#10b981'}];
-const PKG=[
+// Prices are custom per deal. This is only the starting list of package names;
+// admins change it in Settings (saved as settings.packages).
+const DEFAULT_PKG=[
+ {n:'On-site assessment'},{n:'Base package'},{n:'Estimates from the field'},{n:'Custom-built customer system'},
+ {n:'Website'},{n:'SEO + AEO'},{n:'Facebook and Instagram posting'},{n:'Photo ad campaign'},{n:'Video ad campaign'},
+ {n:'Cold outreach and win-back'},{n:'Base + Field support bundle'},{n:'Base + Growth bundle'},{n:'Complete Package'},
+ {n:'Support plan',m:1},{n:'Website care',m:1},{n:'SEO + AEO monthly',m:1},{n:'Social posting monthly',m:1},{n:'Ads management',m:1},{n:'Outreach monthly',m:1}];
+const pkgList=()=>(Array.isArray(settings.packages)&&settings.packages.length?settings.packages:DEFAULT_PKG);
+// Leads closed before custom pricing saved package ids; turn them into names.
+const OLD_PKG=[
  {id:'assessment',n:'On-site assessment',p:1500},
  {id:'base',n:'Base package (7 office setups)',p:6000},
  {id:'base_field',n:'Base + field support bundle',p:8500},
@@ -159,7 +174,11 @@ const PKG=[
  {id:'m_ads',n:'Ads management (or 15% of spend)',p:750,m:1},
  {id:'m_outreach',n:'Cold outreach monthly',p:750,m:1},
  {id:'m_react',n:'Reactivation + referrals monthly',p:500,m:1}];
-const pk=id=>PKG.find(p=>p.id===id);
+const OLD=id=>OLD_PKG.find(p=>p.id===id);
+// What a closed lead bought: [{n, p, m}] with the deal's own prices.
+function dealItems(l){if(Array.isArray(l.items)&&l.items.length)return l.items;
+  return (l.packages||[]).map(x=>{const o=OLD(x);return o?{n:o.n,p:null,m:!!o.m}:{n:String(x),p:null,m:false}})}
+
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>'$'+(Math.round((+n||0)*100)/100).toLocaleString('en-US',{minimumFractionDigits:(+n%1)?2:0,maximumFractionDigits:2});
@@ -217,7 +236,7 @@ function cardHTML(l){
   if(l.status==='appointment'||l.status==='callback')t+=l.when?`<span class="tag ${l.status==='appointment'?'t-vi':'t-ac'}">${esc(fmtDT(l.when))}</span>`:`<span class="tag t-am">No time set</span>`;
   if(l.assignedTo)t+=`<span class="tag t-ac">${l.assignedTo===me?.id?'Mine':esc(personName(l.assignedTo)||'Assigned')}</span>`;
   if(l.status==='closed'){t+=l.amount!=null?`<span class="tag t-ok">${esc(money(l.amount))}${l.monthly?' + '+esc(money(l.monthly))+'/mo':''}</span>`:`<span class="tag t-ok">Closed${l.closedBy?' by '+esc(personName(l.closedBy)):''}</span>`;
-    const names=(l.packages||[]).map(id=>pk(id)?.n).filter(Boolean);if(names.length)t+=`<span class="tag t-ac" title="${esc(names.join(', '))}">${esc(names[0])}${names.length>1?' +'+(names.length-1):''}</span>`;
+    const names=dealItems(l).map(x=>x.n).filter(Boolean);if(names.length)t+=`<span class="tag t-ac" title="${esc(names.join(', '))}">${esc(names[0])}${names.length>1?' +'+(names.length-1):''}</span>`;
     if(admin()){const iv=leadInv(l);if(!iv.length)t+=`<span class="tag t-am">Not invoiced</span>`;else{const paid=iv.filter(i=>i.status==='paid').length,sent=iv.filter(i=>i.status==='sent').length;if(sent)t+=`<span class="tag t-rd">${sent} unpaid</span>`;if(paid)t+=`<span class="tag t-ok">${paid} paid</span>`}}}
   return `<button type="button" class="lead" draggable="true" data-id="${esc(l.id)}"><p class="nm">${esc(l.name||'No name')}</p><p class="sub">${esc([l.business,l.trade].filter(Boolean).join(' · ')||l.phone||'No details')}</p>${l.business&&l.phone?`<p class="sub">${esc(l.phone)}</p>`:''}${t}</button>`}
 function renderBoard(){
@@ -264,33 +283,43 @@ function timeDialog(l,st){const d=openDlg(`<p class="eyebrow">${st==='appointmen
   d.querySelector('#skip').onclick=()=>{closeDlg();setStatus(l,st,{when:''})};
   d.querySelector('#ok').onclick=()=>{const ex={when:val(d,'#w')};if(st==='appointment')ex.apptType=val(d,'#wt');closeDlg();setStatus(l,st,ex)}}
 
-function closeDialog(l){const sel=new Set(l.packages||[]);
-  const box=(p)=>`<label><input type="checkbox" value="${p.id}" ${sel.has(p.id)?'checked':''}><span>${esc(p.n)}<small>${money(p.p)}${p.m?'/mo':''}</small></span></label>`;
+function closeDialog(l){
+  const have=dealItems(l);const listed=pkgList();
+  const rows=listed.map(p=>{const h=have.find(x=>x.n===p.n);return {n:p.n,m:!!p.m,on:!!h,p:h?.p??'',fixed:1}});
+  for(const h of have)if(!listed.some(p=>p.n===h.n))rows.push({n:h.n,m:!!h.m,on:true,p:h.p??'',fixed:0});
   const d=openDlg(`<p class="eyebrow">Closed</p><h2>${l.status==='closed'?'Update the close for':'Closing'} ${esc(l.name||'this lead')}</h2>
-  <label>What did they buy? (one-time)</label><div class="pk">${PKG.filter(p=>!p.m).map(box).join('')}</div>
-  <label>Monthly plans</label><div class="pk">${PKG.filter(p=>p.m).map(box).join('')}</div>
-  <div class="row"><div><label for="am">Closed for (one-time)</label><input id="am" class="in" inputmode="decimal" value="${esc(l.amount??'')}"></div>
-  <div><label for="mo">Monthly</label><input id="mo" class="in" inputmode="decimal" value="${esc(l.monthly??'')}"></div></div>
-  <p class="note">Amounts fill in from the list prices. Change them to what you actually closed for.</p>
+  <p class="note">Tick what they bought and type the price you agreed on for each. Prices are custom for every deal.</p>
+  <div id="rows"></div>
+  <button type="button" class="ghost" id="addc" style="margin-top:8px">+ Add a custom item</button>
+  <div class="row"><div><label for="am">One-time total</label><input id="am" class="in" inputmode="decimal" value="${esc(l.amount??'')}"></div>
+  <div><label for="mo">Monthly total</label><input id="mo" class="in" inputmode="decimal" value="${esc(l.monthly??'')}"></div></div>
+  <p class="note">Totals add up from the prices above. Type over them for a bundle or discount.</p>
   <label for="cd">Close date</label><input id="cd" class="in" type="date" value="${esc(l.closedAt||today())}">
   <label for="cn">Close notes</label><textarea id="cn" class="in" placeholder="Deposit terms, start date, anything promised">${esc(l.closeNotes||'')}</textarea>
   <p class="err" id="e" hidden></p>
   <div class="acts"><button class="btn" id="ok">${l.status==='closed'?'Save':'Mark as closed'}</button><button class="link" id="x">Cancel</button></div>`);
+  const box=d.querySelector('#rows');
+  const draw=()=>{box.innerHTML=`<div class="deal">${rows.map((r,i)=>`<div class="dr${r.on?' on':''}"><label class="ck"><input type="checkbox" data-i="${i}" ${r.on?'checked':''} aria-label="Bought ${esc(r.n||'custom item')}"></label>${r.fixed?`<span class="dn">${esc(r.n)}</span>`:`<input class="in dn" data-n="${i}" value="${esc(r.n)}" placeholder="What they bought">`}<label class="mo"><input type="checkbox" data-m="${i}" ${r.m?'checked':''}> Monthly</label><input class="in dp" data-p="${i}" value="${esc(r.p)}" inputmode="decimal" placeholder="$ price" aria-label="Price for ${esc(r.n||'custom item')}" ${r.on?'':'disabled'}></div>`).join('')}</div>`};
   let touchedA=l.amount!=null&&l.amount!=='',touchedM=l.monthly!=null&&l.monthly!=='';
+  const sums=()=>{const on=rows.filter(r=>r.on&&r.n);const one=on.filter(r=>!r.m).reduce((s,r)=>s+(parseFloat(String(r.p).replace(/[$,]/g,''))||0),0),mon=on.filter(r=>r.m).reduce((s,r)=>s+(parseFloat(String(r.p).replace(/[$,]/g,''))||0),0);
+    if(!touchedA)d.querySelector('#am').value=one||'';if(!touchedM)d.querySelector('#mo').value=mon||''};
+  draw();
+  box.addEventListener('change',e=>{const t=e.target;
+    if(t.dataset.i!=null){rows[+t.dataset.i].on=t.checked;draw();if(t.checked)box.querySelector(`[data-p="${t.dataset.i}"]`)?.focus();sums()}
+    if(t.dataset.m!=null){rows[+t.dataset.m].m=t.checked;sums()}});
+  box.addEventListener('input',e=>{const t=e.target;if(t.dataset.p!=null){rows[+t.dataset.p].p=t.value;sums()}if(t.dataset.n!=null){rows[+t.dataset.n].n=t.value.trim();sums()}});
+  d.querySelector('#addc').onclick=()=>{rows.push({n:'',m:false,on:true,p:'',fixed:0});draw();box.querySelector(`[data-n="${rows.length-1}"]`)?.focus()};
   d.querySelector('#am').oninput=()=>touchedA=true;d.querySelector('#mo').oninput=()=>touchedM=true;
-  d.querySelectorAll('.pk input').forEach(cb=>cb.onchange=()=>{const ids=[...d.querySelectorAll('.pk input:checked')].map(c=>c.value);
-    if(!touchedA)d.querySelector('#am').value=ids.filter(i=>!pk(i).m).reduce((s,i)=>s+pk(i).p,0)||'';
-    if(!touchedM)d.querySelector('#mo').value=ids.filter(i=>pk(i).m).reduce((s,i)=>s+pk(i).p,0)||''});
   d.querySelector('#x').onclick=closeDlg;
-  d.querySelector('#ok').onclick=()=>{const ids=[...d.querySelectorAll('.pk input:checked')].map(c=>c.value);
+  d.querySelector('#ok').onclick=()=>{const e=d.querySelector('#e');const bad=m=>{e.hidden=false;e.textContent=m};
+    const items=rows.filter(r=>r.on&&r.n).map(r=>({n:r.n.slice(0,120),p:String(r.p).trim()===''?null:Math.round((parseFloat(String(r.p).replace(/[$,]/g,''))||0)*100)/100,m:!!r.m}));
+    if(!items.length)return bad('Tick at least one thing they bought, or add a custom item.');
     const amount=parseFloat(val(d,'#am').replace(/[$,]/g,'')),monthly=parseFloat(val(d,'#mo').replace(/[$,]/g,''))||0;
-    const e=d.querySelector('#e');
-    if(!ids.length){e.hidden=false;e.textContent='Pick at least one package they bought.';return}
-    if(!(amount>=0)||val(d,'#am')===''){e.hidden=false;e.textContent='Enter the amount you closed them for.';return}
+    if(!(amount>=0)||val(d,'#am')==='')return bad('Enter the one-time amount you closed them for (0 if it is monthly only).');
     closeDlg();
-    const ex={packages:ids,amount,monthly,closedAt:val(d,'#cd')||today(),closeNotes:val(d,'#cn')};
+    const ex={items,packages:items.map(x=>x.n),amount,monthly,closedAt:val(d,'#cd')||today(),closeNotes:val(d,'#cn')};
     if(l.status==='closed'){safe(put('leads',{...l,...ex}),'the close');toast('Close updated')}
-    else{setStatus(l,'closed',ex);setTimeout(()=>toast(`${l.name||'Lead'} closed for ${money(amount)}`,null),50);
+    else{setStatus(l,'closed',ex);setTimeout(()=>toast(`${l.name||'Lead'} closed for ${money(amount)}${monthly?' + '+money(monthly)+'/mo':''}`,null),50);
       setTimeout(()=>{const fresh=leads.find(x=>x.id===l.id)||{...l,...ex,status:'closed'};if(admin())askInvoice(fresh)},400)}}}
 
 function askInvoice(l){const d=openDlg(`<p class="eyebrow">Next step</p><h2>Invoice ${esc(l.name||'this client')} now?</h2>
@@ -310,7 +339,7 @@ function leadDialog(l){const isNew=!l;l=l||{id:uid(),status:'new',createdAt:new 
   <div class="row"><div><label for="as">Assigned to</label><select id="as" class="in"><option value="">Nobody yet</option>${people.filter(p=>admin()||p.id===me.id||p.id===l.assignedTo).map(p=>`<option value="${p.id}" ${p.id===(isNew&&!admin()?me.id:l.assignedTo)?'selected':''}>${esc(p.name)}${p.id===me.id?' (me)':''}</option>`).join('')}</select></div><div>
   <label for="st">Stage</label><select id="st" class="in">${STAGES.map(s=>`<option value="${s.id}" ${s.id===l.status?'selected':''}>${s.label}</option>`).join('')}</select></div></div>
   <label for="no">Notes</label><textarea id="no" class="in">${esc(l.notes||'')}</textarea>
-  ${l.status==='closed'?`<p class="note">Closed ${esc(fmtD(l.closedAt))}${l.closedBy?' by '+esc(personName(l.closedBy)):''}${l.amount!=null?' for '+money(l.amount)+(l.monthly?' + '+money(l.monthly)+'/mo':''):''}: ${esc((l.packages||[]).map(i=>pk(i)?.n).filter(Boolean).join(', '))}</p>`:''}
+  ${l.status==='closed'?`<p class="note">Closed ${esc(fmtD(l.closedAt))}${l.closedBy?' by '+esc(personName(l.closedBy)):''}${l.amount!=null?' for '+money(l.amount)+(l.monthly?' + '+money(l.monthly)+'/mo':''):''}: ${esc(dealItems(l).map(x=>x.n+(x.p!=null&&l.amount!=null?' '+money(x.p)+(x.m?'/mo':''):'')).join(', '))}</p>`:''}
   ${(l.status==='appointment'||l.status==='callback')&&l.when?`<p class="note">${l.status==='appointment'?esc(l.apptType||'Appointment'):'Call back'}: ${esc(fmtDT(l.when))}</p>`:''}
   ${iv.length?`<label>Invoices</label>${iv.map(i=>`<button type="button" class="ghost" data-inv="${esc(i.id)}" style="margin:0 6px 6px 0">${esc(i.number)} · ${money(invTotal(i))} · ${esc(i.status)}</button>`).join('')}`:''}
   <p class="err" id="e" hidden></p>
@@ -334,11 +363,10 @@ function leadDialog(l){const isNew=!l;l=l||{id:uid(),status:'new',createdAt:new 
 
 /* ---------- invoices ---------- */
 const invTotal=i=>(i.items||[]).reduce((s,x)=>s+(+x.qty||0)*(+x.price||0),0);
-function newInvoice(l,kind){const one=(l.packages||[]).filter(i=>!pk(i)?.m),mon=(l.packages||[]).filter(i=>pk(i)?.m);
-  let items=[];const amt=+l.amount||0;
-  if(kind==='deposit'&&amt)items=[{d:'50% deposit to start: '+(one.map(i=>pk(i).n).join(', ')||'project'),qty:1,price:Math.round(amt*50)/100}];
-  else if(kind==='full'&&amt)items=[{d:one.map(i=>pk(i).n).join(', ')||'Project',qty:1,price:amt}];
-  if(kind==='full'||kind==='deposit'){}
+function newInvoice(l,kind){const one=dealItems(l).filter(x=>!x.m),mon=dealItems(l).filter(x=>x.m);
+  let items=[];const amt=+l.amount||0;const names=one.map(x=>x.n).join(', ')||'Project';
+  if(kind==='deposit'&&amt)items=[{d:'50% deposit to start: '+names,qty:1,price:Math.round(amt*50)/100}];
+  else if(kind==='full'&&amt)items=one.length&&one.every(x=>x.p!=null)&&Math.abs(one.reduce((s,x)=>s+x.p,0)-amt)<0.01?one.map(x=>({d:x.n,qty:1,price:x.p})):[{d:names,qty:1,price:amt}];
   if(!items.length)items=[{d:'',qty:1,price:''}];
   return {id:uid(),leadId:l.id,client:l.name||'',business:l.business||'',email:l.email||'',number:'',issued:today(),due:addDays(today(),settings.terms?+settings.terms:7),items,payLink:settings.payLink||'',note:'',status:'draft',kind,_new:true,_mon:mon}}
 function invoiceDialog(inv){inv=JSON.parse(JSON.stringify(inv));const isNew=!!inv._new;delete inv._new;const mon=inv._mon||[];delete inv._mon;
@@ -366,13 +394,13 @@ function invoiceDialog(inv){inv=JSON.parse(JSON.stringify(inv));const isNew=!!in
   items.addEventListener('input',e=>{const t=e.target;if(t.dataset.f){let v=t.value;if(t.dataset.f!=='d')v=v.replace(/[$,]/g,'');inv.items[+t.dataset.i][t.dataset.f]=v;sync()}});
   items.addEventListener('click',e=>{const r=e.target.dataset.rm;if(r!=null){inv.items.splice(+r,1);if(!inv.items.length)inv.items.push({d:'',qty:1,price:''});drawItems()}});
   d.querySelectorAll('input:not(.items input),textarea').forEach(x=>x.addEventListener('input',sync));
-  const oneNames=()=>(l.packages||[]).filter(i=>!pk(i)?.m).map(i=>pk(i).n).join(', ')||'Project';
+  const oneNames=()=>dealItems(l).filter(x=>!x.m).map(x=>x.n).join(', ')||'Project';
   d.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{const k=b.dataset.k,a=+l?.amount||0;
     const blank=inv.items.length===1&&!inv.items[0].d&&!inv.items[0].price;if(blank)inv.items=[];
     if(k==='deposit')inv.items.push({d:'50% deposit to start: '+oneNames(),qty:1,price:Math.round(a*50)/100});
     if(k==='balance')inv.items.push({d:'Remaining 50% balance: '+oneNames(),qty:1,price:Math.round(a*50)/100});
     if(k==='full')inv.items.push({d:oneNames(),qty:1,price:a});
-    if(k==='monthly')inv.items.push({d:'Monthly plan, first month: '+((l.packages||[]).filter(i=>pk(i)?.m).map(i=>pk(i).n).join(', ')||'support'),qty:1,price:+l.monthly});
+    if(k==='monthly')inv.items.push({d:'Monthly plan, first month: '+(dealItems(l).filter(x=>x.m).map(x=>x.n).join(', ')||'support'),qty:1,price:+l.monthly});
     if(k==='line')inv.items.push({d:'',qty:1,price:''});drawItems()});
   drawItems();
   const err=m=>{const e=d.querySelector('#e');e.hidden=!m;e.textContent=m||''};
@@ -420,12 +448,14 @@ function settingsDialog(){const s=settings;const d=openDlg(`<p class="eyebrow">S
   <div><label for="s3">Phone on invoices</label><input id="s3" class="in" value="${esc(s.phone||'')}"></div></div>
   <label for="s4">Default Whop pay link (optional)</label><input id="s4" class="in" value="${esc(s.payLink||'')}" placeholder="https://whop.com/checkout/plan_…">
   <label for="s5">How to pay (shown on every invoice)</label><textarea id="s5" class="in" placeholder="Pay securely by card through Whop with the Pay now link.">${esc(s.payInstructions||'')}</textarea>
+  <label for="s8">Packages to pick from when closing</label><textarea id="s8" class="in" style="min-height:160px">${esc(pkgList().map(p=>p.n+(p.m?' /mo':'')).join('\n'))}</textarea>
+  <p class="note">One per line. End a line with /mo for a monthly plan. No prices here: you type the price on each deal.</p>
   <label for="s6">Days until due</label><input id="s6" class="in" inputmode="numeric" value="${esc(s.terms||7)}" style="max-width:140px">
   <p class="note">${emailReady?'Email sending is on: invoices go out from the CRM.':'Email sending is not set up yet, so invoices are copied and sent from your own email. To turn it on, add RESEND_API_KEY and CRM_FROM_EMAIL in Vercel.'}</p>
   <div class="acts"><button class="btn" id="ok">Save</button><button class="link" id="x">Cancel</button></div>`);
   d.querySelector('#x').onclick=closeDlg;
   d.querySelector('#ok').onclick=()=>{const p=val(d,'#s4');if(p&&!isHttps(p)){toast('The pay link must start with https://');return}
-    safe(putSettings({bizName:val(d,'#s1'),signature:val(d,'#s2'),phone:val(d,'#s3'),payLink:p,payInstructions:d.querySelector('#s5').value.trim(),terms:parseInt(val(d,'#s6'))||7}),'settings');closeDlg();toast('Settings saved')}}
+    safe(putSettings({bizName:val(d,'#s1'),signature:val(d,'#s2'),phone:val(d,'#s3'),payLink:p,payInstructions:d.querySelector('#s5').value.trim(),terms:parseInt(val(d,'#s6'))||7,packages:d.querySelector('#s8').value.split('\n').map(x=>x.trim()).filter(Boolean).slice(0,60).map(x=>/\/\s*mo$/i.test(x)?{n:x.replace(/\s*\/\s*mo$/i,'').trim(),m:1}:{n:x})}),'settings');closeDlg();toast('Settings saved')}}
 
 /* ---------- team ---------- */
 function teamDialog(){const roleName={owner:'Owner',admin:'Admin',rep:'Sales rep'};
