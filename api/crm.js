@@ -164,7 +164,7 @@ async function setUser(me, body) {
   if (!isAdmin(me)) fail(403, 'Only the owner and admins can manage the team.');
   const target = (await q('select * from crm_users where id = $1', [Number(body.id)]))[0];
   if (!target) fail(404, 'No such account.');
-  if (target.role === 'owner') fail(403, "The owner's account can't be changed here.");
+  if (target.role === 'owner') fail(403, "Owner accounts can't be changed here.");
   if (body.remove) {
     if (me.role !== 'owner') fail(403, 'Only the owner can delete accounts.');
     await q('delete from crm_users where id = $1', [target.id]);
@@ -182,17 +182,6 @@ async function signup(req, res, body) {
   const name = str(body.name, 80), email = str(body.email, 160).toLowerCase(), pw = String(body.password || '');
   if (!name || !/^\S+@\S+\.\S+$/.test(email)) fail(400, 'Enter your name and a valid email.');
   if (pw.length < 10) fail(400, 'Use a password of at least 10 characters.');
-  const count = (await q('select count(*)::int as n from crm_users'))[0].n;
-  if (count === 0) {
-    const code = process.env.CRM_SETUP_CODE;
-    if (!code || str(body.setupCode, 200) !== code) {
-      await recordFail(clientIp(req));
-      fail(403, 'The first account needs the setup code from Vercel (CRM_SETUP_CODE).');
-    }
-    const rows = await q("insert into crm_users (email, name, pass_hash, role, status) values ($1, $2, $3, 'owner', 'active') returning id", [email, name, hashPassword(pw)]);
-    res.setHeader('Set-Cookie', sessionCookie(rows[0].id));
-    return { ok: true, signedIn: true };
-  }
   const exists = (await q('select 1 from crm_users where email = $1', [email]))[0];
   if (exists) fail(409, 'That email already has an account. Sign in instead.');
   await q("insert into crm_users (email, name, pass_hash, role, status) values ($1, $2, $3, 'rep', 'pending')", [email, name, hashPassword(pw)]);
@@ -208,9 +197,48 @@ async function login(req, res, body) {
     await recordFail(ip);
     fail(401, 'Wrong email or password.');
   }
+  if (u.role === 'owner' && u.email.startsWith('owner:')) fail(401, 'Wrong email or password.');
   if (u.status === 'pending') fail(403, 'Your account is waiting for approval from the owner.');
   if (u.status !== 'active') fail(403, 'This account has been turned off.');
   res.setHeader('Set-Cookie', sessionCookie(u.id));
+  return { ok: true };
+}
+
+// Owners sign in with their name and the one shared owner password.
+// The password is CRM_OWNER_PASSWORD in Vercel until an owner changes it in
+// the CRM; after that its hash lives in crm_settings ('ownerPass').
+async function ownerPasswordOk(pw) {
+  const saved = (await q("select value from crm_settings where key = 'ownerPass'"))[0]?.value;
+  if (saved?.hash) return checkPassword(pw, saved.hash);
+  const env = process.env.CRM_OWNER_PASSWORD;
+  if (!env || env.length < 10) fail(503, 'The owner password is not set up yet (CRM_OWNER_PASSWORD).');
+  const a = crypto.createHash('sha256').update(pw).digest(), b = crypto.createHash('sha256').update(env).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+async function ownerLogin(req, res, body) {
+  const ip = clientIp(req);
+  if (await tooManyFails(ip)) fail(429, 'Too many tries. Wait 15 minutes and try again.');
+  const name = str(body.name, 60).replace(/\s+/g, ' ');
+  if (!name) fail(400, 'Enter your name.');
+  if (!(await ownerPasswordOk(String(body.password || '')))) {
+    await recordFail(ip);
+    fail(401, 'Wrong owner password.');
+  }
+  // One owner account per name (case doesn't matter), made on first sign-in.
+  const key = 'owner:' + name.toLowerCase();
+  let u = (await q('select * from crm_users where email = $1', [key]))[0];
+  if (!u) u = (await q("insert into crm_users (email, name, pass_hash, role, status) values ($1, $2, '!', 'owner', 'active') returning *", [key, name]))[0];
+  res.setHeader('Set-Cookie', sessionCookie(u.id));
+  return { ok: true };
+}
+
+async function setOwnerPassword(me, body) {
+  if (me.role !== 'owner') fail(403, 'Only owners can change the owner password.');
+  if (!(await ownerPasswordOk(String(body.current || '')))) fail(403, 'The current owner password is wrong.');
+  const pw = String(body.password || '');
+  if (pw.length < 10) fail(400, 'Use at least 10 characters.');
+  await q("insert into crm_settings (key, value) values ('ownerPass', $1) on conflict (key) do update set value = excluded.value", [JSON.stringify({ hash: hashPassword(pw) })]);
   return { ok: true };
 }
 
@@ -221,8 +249,7 @@ export default async function handler(req, res) {
     if (req.method === 'GET') {
       const me = await currentUser(req);
       if (!me) {
-        const n = (await q('select count(*)::int as n from crm_users'))[0].n;
-        return res.status(401).json({ error: 'Sign in', needSetup: n === 0 });
+        return res.status(401).json({ error: 'Sign in' });
       }
       return res.status(200).json(await boot(me));
     }
@@ -232,6 +259,7 @@ export default async function handler(req, res) {
     const a = body.a;
 
     if (a === 'signup') return res.status(200).json(await signup(req, res, body));
+    if (a === 'ownerLogin') return res.status(200).json(await ownerLogin(req, res, body));
     if (a === 'login') return res.status(200).json(await login(req, res, body));
     if (a === 'logout') { res.setHeader('Set-Cookie', clearCookie); return res.status(200).json({ ok: true }); }
 
@@ -256,6 +284,7 @@ export default async function handler(req, res) {
       await q("insert into crm_settings (key, value) values ('main', $1) on conflict (key) do update set value = excluded.value", [JSON.stringify(v)]);
       out = { settings: v };
     } else if (a === 'setUser') out = await setUser(me, body);
+    else if (a === 'setOwnerPassword') out = await setOwnerPassword(me, body);
     else fail(400, 'Unknown action');
     return res.status(200).json(out);
   } catch (e) {

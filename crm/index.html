@@ -197,7 +197,7 @@ const personName=id=>people.find(p=>p.id===id)?.name||'';
 async function api(body){
   const r=await fetch('/api/crm',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','x-crm':'1'},body:JSON.stringify(body)});
   let j={};try{j=await r.json()}catch(e){}
-  if(r.status===401&&body.a!=='login'&&body.a!=='signup'){showAuth(false);throw new Error(j.error||'Sign in again.')}
+  if(r.status===401&&!['login','signup','ownerLogin'].includes(body.a)){showAuth(false);throw new Error(j.error||'Sign in again.')}
   if(!r.ok)throw new Error(j.error||'The server did not answer. Try again.');
   return j}
 function upsert(arr,x){const i=arr.findIndex(y=>y.id===x.id);if(i<0)arr.unshift(x);else arr[i]=x}
@@ -459,12 +459,17 @@ function settingsDialog(){const s=settings;const d=openDlg(`<p class="eyebrow">S
 
 /* ---------- team ---------- */
 function teamDialog(){const roleName={owner:'Owner',admin:'Admin',rep:'Sales rep'};
-  const rows=team.map(u=>`<tr data-id="${u.id}"><td><b>${esc(u.name)}</b><div class="sub">${esc(u.email)}</div></td><td>${u.role==='owner'?'Owner':`<select class="in" data-f="role" ${me.role!=='owner'&&u.role==='admin'?'disabled':''}><option value="rep" ${u.role==='rep'?'selected':''}>Sales rep</option>${me.role==='owner'||u.role==='admin'?`<option value="admin" ${u.role==='admin'?'selected':''}>Admin</option>`:''}</select>`}</td><td>${u.role==='owner'?'<span class="tag t-ok">Active</span>':u.status==='pending'?`<button class="btn" data-f="approve">Approve</button>`:u.status==='active'?`<button class="ghost" data-f="disable">Turn off</button>`:`<button class="ghost" data-f="enable">Turn on</button>`}${u.role!=='owner'&&me.role==='owner'?` <button class="link danger" data-f="remove">Delete</button>`:''}</td></tr>`).join('');
+  const rows=team.map(u=>`<tr data-id="${u.id}"><td><b>${esc(u.name)}</b><div class="sub">${u.email.startsWith('owner:')?'Owner sign-in':esc(u.email)}</div></td><td>${u.role==='owner'?'Owner':`<select class="in" data-f="role" ${me.role!=='owner'&&u.role==='admin'?'disabled':''}><option value="rep" ${u.role==='rep'?'selected':''}>Sales rep</option>${me.role==='owner'||u.role==='admin'?`<option value="admin" ${u.role==='admin'?'selected':''}>Admin</option>`:''}</select>`}</td><td>${u.role==='owner'?'<span class="tag t-ok">Active</span>':u.status==='pending'?`<button class="btn" data-f="approve">Approve</button>`:u.status==='active'?`<button class="ghost" data-f="disable">Turn off</button>`:`<button class="ghost" data-f="enable">Turn on</button>`}${u.role!=='owner'&&me.role==='owner'?` <button class="link danger" data-f="remove">Delete</button>`:''}</td></tr>`).join('');
   const d=openDlg(`<p class="eyebrow">Team</p><h2>Who can use the CRM</h2>
-  <p class="note">New people sign up at <b>${esc(location.origin)}/crm</b>, then show up here to approve. Sales reps see and work every lead and their own sales, but not invoices, settings or other people's deal amounts. Admins see everything.</p>
+  <p class="note">Sales reps make an account at <b>${esc(location.origin)}/crm</b> (Create a sales rep account), then show up here to approve. Owners sign in with their name and the owner password. Sales reps see and work every lead and their own sales, but not invoices, settings or other people's deal amounts. Admins see everything.</p>
   <table class="team stack" style="margin-top:10px"><thead><tr><th>Person</th><th>Role</th><th>Access</th></tr></thead><tbody>${rows}</tbody></table>
+  ${me.role==='owner'?`<h3 style="margin-top:22px">Change the owner password</h3><p class="note">Every owner signs in with this one password.</p>
+  <div class="row"><div><label for="op1">Current owner password</label><input id="op1" class="in" type="password" autocomplete="current-password"></div>
+  <div><label for="op2">New owner password</label><input id="op2" class="in" type="password" autocomplete="new-password"></div></div>
+  <button class="ghost" id="opSave" style="margin-top:10px">Change password</button>`:''}
   <div class="acts"><button class="link" id="x">Close</button></div>`,true);
   d.querySelector('#x').onclick=closeDlg;
+  d.querySelector('#opSave')?.addEventListener('click',async()=>{try{await api({a:'setOwnerPassword',current:d.querySelector('#op1').value,password:d.querySelector('#op2').value});d.querySelector('#op1').value=d.querySelector('#op2').value='';toast('Owner password changed')}catch(e){toast(e.message)}});
   const act=async(id,body)=>{try{const r=await api({a:'setUser',id,...body});team=r.team;await refresh();teamDialog()}catch(e){toast(e.message)}};
   d.querySelectorAll('tbody tr').forEach(tr=>{const id=+tr.dataset.id;
     tr.querySelector('[data-f=role]')?.addEventListener('change',e=>act(id,{role:e.target.value}));
@@ -474,26 +479,25 @@ function teamDialog(){const roleName={owner:'Owner',admin:'Admin',rep:'Sales rep
     tr.querySelector('[data-f=remove]')?.addEventListener('click',e=>{if(e.target.dataset.sure)act(id,{remove:true});else{e.target.dataset.sure=1;e.target.textContent='Click again to delete'}})})}
 
 /* ---------- sign in ---------- */
-function showAuth(needSetup,mode){me=null;$('#app').hidden=true;closeDlg();mode=mode||(needSetup?'setup':'login');
-  const box=$('#authBox');
-  box.innerHTML=`<form class="auth" novalidate><p class="eyebrow">Commonwealth AI Integrations</p><h1>${mode==='login'?'Sign in to the CRM':mode==='setup'?'Set up the CRM':'Ask for access'}</h1>
-  ${mode==='setup'?'<p class="note">This is the first account, so it becomes the owner. Enter the setup code from Vercel (CRM_SETUP_CODE).</p>':''}
-  ${mode==='signup'?'<p class="note">The owner approves new accounts before you can sign in.</p>':''}
+function showAuth(_,mode){me=null;$('#app').hidden=true;closeDlg();mode=mode||'login';
+  const box=$('#authBox');const T={login:'Sign in to the CRM',owner:'Owner sign-in',signup:'Ask for access'};
+  box.innerHTML=`<form class="auth" novalidate><p class="eyebrow">Commonwealth AI Integrations</p><h1>${T[mode]}</h1>
+  ${mode==='owner'?'<p class="note">Owners use their name and the shared owner password.</p>':''}
+  ${mode==='signup'?'<p class="note">Sales reps: make your account here. An owner approves it before you can sign in.</p>':''}
   ${mode!=='login'?'<label for="an">Your name</label><input id="an" class="in" autocomplete="name">':''}
-  <label for="ae">Email</label><input id="ae" class="in" type="email" autocomplete="email">
-  <label for="ap">Password</label><input id="ap" class="in" type="password" autocomplete="${mode==='login'?'current-password':'new-password'}">${mode!=='login'?'<p class="note">At least 10 characters.</p>':''}
-  ${mode==='setup'?'<label for="ac">Setup code</label><input id="ac" class="in" autocomplete="off">':''}
+  ${mode!=='owner'?'<label for="ae">Email</label><input id="ae" class="in" type="email" autocomplete="email">':''}
+  <label for="ap">${mode==='owner'?'Owner password':'Password'}</label><input id="ap" class="in" type="password" autocomplete="${mode==='signup'?'new-password':'current-password'}">${mode==='signup'?'<p class="note">At least 10 characters.</p>':''}
   <p class="err" id="ae2" hidden></p>
-  <button class="btn" type="submit">${mode==='login'?'Sign in':mode==='setup'?'Create the owner account':'Request access'}</button>
-  ${mode==='login'?'<p class="note" style="text-align:center">New here? <button type="button" class="link" id="toSign">Ask for access</button></p>':mode==='signup'?'<p class="note" style="text-align:center"><button type="button" class="link" id="toLog">Back to sign in</button></p>':''}</form>`;
+  <button class="btn" type="submit">${mode==='signup'?'Request access':'Sign in'}</button>
+  <p class="note" style="text-align:center">${mode==='login'?'<button type="button" class="link" data-m="signup">Create a sales rep account</button> · <button type="button" class="link" data-m="owner">Owner sign-in</button>':'<button type="button" class="link" data-m="login">Back to sign in</button>'}</p></form>`;
   const f=box.querySelector('form');setTimeout(()=>f.querySelector('input')?.focus(),30);
-  box.querySelector('#toSign')?.addEventListener('click',()=>showAuth(false,'signup'));
-  box.querySelector('#toLog')?.addEventListener('click',()=>showAuth(false,'login'));
+  box.querySelectorAll('[data-m]').forEach(b=>b.addEventListener('click',()=>showAuth(false,b.dataset.m)));
   f.onsubmit=async e=>{e.preventDefault();const er=f.querySelector('#ae2'),b=f.querySelector('[type=submit]');er.hidden=true;b.disabled=true;
-    const g=id=>f.querySelector(id)?.value.trim()||'';
-    try{if(mode==='login'){await api({a:'login',email:g('#ae'),password:f.querySelector('#ap').value});await boot()}
-      else{const r=await api({a:'signup',name:g('#an'),email:g('#ae'),password:f.querySelector('#ap').value,setupCode:g('#ac')});
-        if(r.signedIn)await boot();else{box.innerHTML='<div class="auth"><h1>Request sent</h1><p>The owner will approve your account. Then sign in here.</p><button class="btn" id="bk">Back to sign in</button></div>';box.querySelector('#bk').onclick=()=>showAuth(false,'login')}}}
+    const g=id=>f.querySelector(id)?.value.trim()||'',pw=f.querySelector('#ap').value;
+    try{if(mode==='login'){await api({a:'login',email:g('#ae'),password:pw});await boot()}
+      else if(mode==='owner'){await api({a:'ownerLogin',name:g('#an'),password:pw});await boot()}
+      else{await api({a:'signup',name:g('#an'),email:g('#ae'),password:pw});
+        box.innerHTML='<div class="auth"><h1>Request sent</h1><p>An owner will approve your account. Then sign in here with your email and password.</p><button class="btn" id="bk">Back to sign in</button></div>';box.querySelector('#bk').onclick=()=>showAuth(false,'login')}}
     catch(x){er.hidden=false;er.textContent=x.message;b.disabled=false}}}
 
 /* ---------- shell ---------- */
@@ -514,9 +518,9 @@ function apply(j){me=j.me;leads=j.leads||[];people=j.people||[];settings=j.setti
   $('#openTeam').textContent=pending?`Team (${pending} waiting)`:'Team';
   if(!admin()&&tab!=='leads')tab='leads'}
 async function getBoot(){const r=await fetch('/api/crm?a=boot',{credentials:'same-origin',cache:'no-store'});let j={};try{j=await r.json()}catch(e){}
-  if(r.status===401)return {auth:true,needSetup:!!j.needSetup};if(!r.ok)throw new Error(j.error||'The CRM server did not answer.');return j}
+  if(r.status===401)return {auth:true};if(!r.ok)throw new Error(j.error||'The CRM server did not answer.');return j}
 async function boot(){let j;try{j=await getBoot()}catch(e){$('#authBox').innerHTML='';$('#app').hidden=false;$('#banner').hidden=false;$('#banner').textContent=e.message;return}
-  if(j.auth)return showAuth(j.needSetup);
+  if(j.auth)return showAuth(false);
   $('#authBox').innerHTML='';$('#app').hidden=false;$('#banner').hidden=true;apply(j);loaded=true;setTab(tab)}
 async function refresh(){if(!me||dragging)return;try{const j=await getBoot();if(j.auth)return showAuth(false);apply(j);render()}catch(e){}}
 setInterval(()=>{if(document.visibilityState==='visible')refresh()},15000);
