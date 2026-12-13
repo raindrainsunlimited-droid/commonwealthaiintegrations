@@ -58,6 +58,13 @@ export function init() {
         created_at timestamptz not null default now(),
         updated_at timestamptz not null default now()
       )`);
+      await s.query(`create table if not exists crm_payments (
+        id text primary key,
+        lead_id text,
+        invoice_id text,
+        data jsonb not null,
+        created_at timestamptz not null default now()
+      )`);
       await s.query(`create table if not exists crm_settings (
         key text primary key,
         value jsonb not null

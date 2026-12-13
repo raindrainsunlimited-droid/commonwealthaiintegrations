@@ -22,5 +22,6 @@ Private sales CRM for the team: a leads board (drag and drop), closes with packa
   - `DATABASE_URL`: added by the Neon connection.
   - `CRM_SESSION_SECRET`: long random string that signs sign-in cookies.
   - `CRM_OWNER_PASSWORD`: the shared owner password. Owners pick "Owner sign-in" and enter their name and this password; once an owner changes it in Team, the CRM uses the new one. Sales reps create their own account and an owner approves it in Team.
-  - Optional email sending: `RESEND_API_KEY` and `CRM_FROM_EMAIL` (e.g. `Commonwealth AI Integrations <invoices@cwintegrations.ai>`, domain verified in Resend), `CRM_REPLY_TO`. Without them, invoices are copied and sent from your own email.
-- Roles: owner (first account), admin (everything), sales rep (all leads and their own sales; no invoices, settings or other people's deal amounts). New people sign up at `/crm` and the owner or an admin approves them under Team.
+  - Email sending: an owner connects a Private Email mailbox in the CRM's Settings (no env var; the password is stored encrypted, so changing `CRM_SESSION_SECRET` means reconnecting). Or `RESEND_API_KEY` and `CRM_FROM_EMAIL` (e.g. `Commonwealth AI Integrations <invoices@cwintegrations.ai>`, domain verified in Resend), `CRM_REPLY_TO`. Without them, invoices are copied and sent from your own email.
+- Payments: recorded per deal (`crm_payments`), with or without an invoice. An invoice turns paid when its payments cover it. Monthly plan payments don't reduce the one-time balance.
+- Roles: owner (shared owner sign-in), admin (everything), sales rep (all leads and their own sales; no invoices, settings or other people's deal amounts). New people sign up at `/crm` and the owner or an admin approves them under Team.

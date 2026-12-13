@@ -9,8 +9,11 @@ import {
   checkPassword, clearCookie, clientIp, currentUser, hashPassword,
   isAdmin, recordFail, sessionCookie, tooManyFails,
 } from './_lib/auth.js';
+import { connectMailbox, disconnectMailbox, mailboxAddress, sendFromMailbox } from './_lib/mail.js';
 
 const STATUSES = ['new', 'no_answer', 'callback', 'appointment', 'no_show', 'not_interested', 'closed'];
+// How a client can pay. The page has the matching labels.
+const METHODS = ['whop', 'zelle', 'wire', 'ach', 'check', 'cash', 'card', 'cashapp', 'venmo', 'paypal', 'other'];
 const MONEY = ['amount', 'monthly', 'closeNotes'];
 // Per-item prices are money too: reps see only the item names on others' closes.
 function hideItemPrices(l) { if (Array.isArray(l.items)) l.items = l.items.map((x) => ({ n: x.n, m: x.m, p: null })); }
@@ -35,6 +38,67 @@ function invOut(row) {
     status: row.status, createdAt: row.created_at, updatedAt: row.updated_at };
 }
 
+function payOut(row) {
+  return { ...row.data, id: row.id, leadId: row.lead_id, invoiceId: row.invoice_id, createdAt: row.created_at };
+}
+
+const cents = (n) => Math.round((+n || 0) * 100);
+
+// An invoice is paid once its recorded payments cover it. Invoices with no
+// recorded payments keep whatever status they were given.
+async function settle(invoiceId, hadPayment) {
+  const row = (await q('select * from crm_invoices where id = $1', [invoiceId]))[0];
+  if (!row) return null;
+  const pays = (await q('select data from crm_payments where invoice_id = $1', [invoiceId])).map((r) => r.data);
+  if (row.status === 'void' || (!pays.length && !hadPayment)) return invOut(row);
+  const total = (row.data.items || []).reduce((s, x) => s + cents((+x.qty || 0) * (+x.price || 0)), 0);
+  const got = pays.reduce((s, p) => s + cents(p.amount), 0);
+  const status = pays.length && got >= total ? 'paid' : row.status === 'paid' ? 'sent' : row.status;
+  const paidAt = status === 'paid' ? pays.map((p) => p.date).sort().pop() : '';
+  const rows = await q('update crm_invoices set status = $2, data = $3, updated_at = now() where id = $1 returning *',
+    [invoiceId, status, JSON.stringify({ ...row.data, paidAt })]);
+  return invOut(rows[0]);
+}
+
+async function savePayment(me, input) {
+  if (!isAdmin(me)) fail(403, 'Only the owner and admins can record payments.');
+  const p = input && typeof input === 'object' ? input : {};
+  const amount = num(p.amount);
+  if (!(amount > 0)) fail(400, 'Enter how much they paid.');
+  if (!METHODS.includes(p.method)) fail(400, 'Pick how they paid.');
+  const date = str(p.date, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) fail(400, 'Pick the date they paid.');
+  const id = typeof p.id === 'string' && /^[\w-]{8,64}$/.test(p.id) ? p.id : newId();
+  const invoiceId = str(p.invoiceId, 64) || null;
+  let leadId = str(p.leadId, 64) || null;
+  if (invoiceId) {
+    const inv = (await q('select lead_id, status from crm_invoices where id = $1', [invoiceId]))[0];
+    if (!inv) fail(404, 'That invoice no longer exists.');
+    if (inv.status === 'void') fail(400, 'That invoice is void. Pick another one.');
+    leadId = inv.lead_id || leadId;
+  }
+  if (!leadId && !invoiceId) fail(400, 'The payment needs a client or an invoice.');
+  const old = (await q('select * from crm_payments where id = $1', [id]))[0];
+  const data = { amount, method: p.method, date, note: str(p.note, 500), toward: p.toward === 'monthly' ? 'monthly' : 'project',
+    by: old?.data.by || me.name };
+  const rows = await q(
+    `insert into crm_payments (id, lead_id, invoice_id, data) values ($1, $2, $3, $4)
+     on conflict (id) do update set lead_id = excluded.lead_id, invoice_id = excluded.invoice_id, data = excluded.data returning *`,
+    [id, leadId, invoiceId, JSON.stringify(data)],
+  );
+  const touched = [...new Set([invoiceId, old?.invoice_id].filter(Boolean))];
+  const invoices = [];
+  for (const i of touched) { const r = await settle(i, true); if (r) invoices.push(r); }
+  return { payment: payOut(rows[0]), invoices };
+}
+
+async function deletePayment(me, body) {
+  if (!isAdmin(me)) fail(403, 'Only the owner and admins can remove payments.');
+  const old = (await q('delete from crm_payments where id = $1 returning *', [String(body.id)]))[0];
+  const inv = old?.invoice_id ? await settle(old.invoice_id, true) : null;
+  return { ok: true, invoices: inv ? [inv] : [] };
+}
+
 async function teamList() {
   return q('select id, email, name, role, status, created_at from crm_users order by created_at');
 }
@@ -53,8 +117,10 @@ async function boot(me) {
   };
   if (isAdmin(me)) {
     out.invoices = (await q('select * from crm_invoices order by number desc')).map(invOut);
+    out.payments = (await q("select * from crm_payments order by data->>'date' desc, created_at desc")).map(payOut);
     out.team = await teamList();
-    out.emailReady = Boolean(process.env.RESEND_API_KEY && process.env.CRM_FROM_EMAIL);
+    out.mailbox = await mailboxAddress();
+    out.emailReady = Boolean(out.mailbox || (process.env.RESEND_API_KEY && process.env.CRM_FROM_EMAIL));
   }
   return out;
 }
@@ -109,13 +175,14 @@ async function saveLead(me, input) {
 
 function cleanInvoice(input) {
   const items = Array.isArray(input.items) ? input.items.slice(0, 50).map((x) => ({
-    d: str(x?.d, 300), qty: num(x?.qty) || 1, price: num(x?.price) || 0,
+    d: str(x?.d, 300), qty: num(x?.qty) || 1, price: num(x?.price) || 0, ...(x?.m ? { m: true } : {}),
   })).filter((x) => x.d || x.price) : [];
   const payLink = str(input.payLink, 500);
   if (payLink && !/^https:\/\/\S+$/i.test(payLink)) fail(400, 'The pay link must start with https://');
   return {
     client: str(input.client, 120), business: str(input.business, 160), email: str(input.email, 160),
     issued: str(input.issued, 10), due: str(input.due, 10), items, payLink, note: str(input.note, 3000),
+    method: METHODS.includes(input.method) ? input.method : '', payInfo: str(input.payInfo, 2000), showBalance: Boolean(input.showBalance),
     kind: str(input.kind, 20), paidAt: str(input.paidAt, 10), sentAt: str(input.sentAt, 40),
   };
 }
@@ -135,26 +202,27 @@ async function saveInvoice(me, input) {
      returning *`,
     [id, number, leadId, JSON.stringify(data), status],
   );
-  return { invoice: invOut(rows[0]) };
+  return { invoice: (await settle(id, false)) || invOut(rows[0]) };
 }
 
 async function sendInvoice(me, body) {
   if (!isAdmin(me)) fail(403, 'Only the owner and admins can send invoices.');
-  const key = process.env.RESEND_API_KEY, from = process.env.CRM_FROM_EMAIL;
-  if (!key || !from) fail(503, 'Email sending is not set up yet.');
   const row = (await q('select * from crm_invoices where id = $1', [String(body.id)]))[0];
   if (!row) fail(404, 'Invoice not found. Save it first.');
   const to = row.data.email;
   if (!/^\S+@\S+\.\S+$/.test(to || '')) fail(400, "The invoice has no valid email address.");
-  const r = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      from, to: [to], subject: str(body.subject, 300), text: str(body.text, 20000), html: String(body.html || '').slice(0, 60000),
-      reply_to: process.env.CRM_REPLY_TO || undefined,
-    }),
-  });
-  if (!r.ok) fail(502, 'The email service refused it: ' + (await r.text()).slice(0, 200));
+  const subject = str(body.subject, 300), text = str(body.text, 20000), html = String(body.html || '').slice(0, 60000);
+  const biz = (await q("select value from crm_settings where key = 'main'"))[0]?.value?.bizName || 'Commonwealth AI Integrations';
+  if (!(await sendFromMailbox({ fromName: biz, to, subject, text, html }))) {
+    const key = process.env.RESEND_API_KEY, from = process.env.CRM_FROM_EMAIL;
+    if (!key || !from) fail(503, 'Connect your email in Settings first.');
+    const r = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from, to: [to], subject, text, html, reply_to: process.env.CRM_REPLY_TO || undefined }),
+    });
+    if (!r.ok) fail(502, 'The email service refused it: ' + (await r.text()).slice(0, 200));
+  }
   const data = { ...row.data, sentAt: new Date().toISOString() };
   const rows = await q("update crm_invoices set data = $2, status = case when status = 'paid' then status else 'sent' end, updated_at = now() where id = $1 returning *", [row.id, JSON.stringify(data)]);
   return { invoice: invOut(rows[0]) };
@@ -280,11 +348,27 @@ export default async function handler(req, res) {
       const v = { bizName: str(s.bizName, 120), signature: str(s.signature, 120), phone: str(s.phone, 40),
         payLink: str(s.payLink, 500), payInstructions: str(s.payInstructions, 2000), terms: Math.min(Math.max(parseInt(s.terms) || 7, 0), 120),
         packages: Array.isArray(s.packages) ? s.packages.slice(0, 60).map((x) => ({ n: str(x?.n, 120), m: x?.m ? 1 : 0 })).filter((x) => x.n) : [] };
+      // A page opened before payment methods existed doesn't send them: keep what's saved.
+      const was = (await q("select value from crm_settings where key = 'main'"))[0]?.value || {};
+      v.methods = s.methods && typeof s.methods === 'object'
+        ? Object.fromEntries(METHODS.map((k) => [k, str(s.methods[k], 2000)]).filter(([, t]) => t)) : was.methods || {};
       if (v.payLink && !/^https:\/\/\S+$/i.test(v.payLink)) fail(400, 'The pay link must start with https://');
       await q("insert into crm_settings (key, value) values ('main', $1) on conflict (key) do update set value = excluded.value", [JSON.stringify(v)]);
       out = { settings: v };
     } else if (a === 'setUser') out = await setUser(me, body);
-    else if (a === 'setOwnerPassword') out = await setOwnerPassword(me, body);
+    else if (a === 'savePayment') out = await savePayment(me, body.payment);
+    else if (a === 'deletePayment') out = await deletePayment(me, body);
+    else if (a === 'connectMailbox') {
+      if (me.role !== 'owner') fail(403, 'Only owners can connect an email.');
+      const email = str(body.email, 160).toLowerCase(), pass = String(body.password || '');
+      if (!/^\S+@\S+\.\S+$/.test(email) || !pass) fail(400, 'Enter the email address and its password.');
+      await connectMailbox(email, pass);
+      out = { mailbox: email };
+    } else if (a === 'disconnectMailbox') {
+      if (me.role !== 'owner') fail(403, 'Only owners can disconnect the email.');
+      await disconnectMailbox();
+      out = { mailbox: '', emailReady: Boolean(process.env.RESEND_API_KEY && process.env.CRM_FROM_EMAIL) };
+    } else if (a === 'setOwnerPassword') out = await setOwnerPassword(me, body);
     else fail(400, 'Unknown action');
     return res.status(200).json(out);
   } catch (e) {

@@ -89,12 +89,18 @@ textarea.in{min-height:80px;resize:vertical}
 .tot{display:flex;justify-content:space-between;font-size:18px;font-weight:800;border-top:1px solid var(--bd);padding-top:10px;margin-top:8px}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .chips button{border:1px solid var(--bd);background:var(--el);border-radius:999px;padding:6px 12px;font-weight:700;font-size:13px;min-height:34px}
+.bal{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:6px}.bal div{border:1px solid var(--bd);background:var(--el);border-radius:12px;padding:8px 12px}
+.bal span{display:block;font-size:12px;color:var(--mu);font-weight:600}.bal strong{font-size:18px;font-weight:800;font-variant-numeric:tabular-nums}
+.pays{list-style:none;margin:8px 0 0;padding:0}.pays li{border-bottom:1px solid var(--bd)}
+.pays button{display:flex;gap:12px;justify-content:space-between;align-items:baseline;width:100%;border:0;background:none;padding:8px 4px;text-align:left}.pays button:hover{background:var(--el)}.pays b{font-variant-numeric:tabular-nums;white-space:nowrap}
+.tick{display:flex;gap:8px;align-items:flex-start;font-weight:600;margin-top:10px}.tick input{width:18px;height:18px;flex:none;margin:1px 0 0}
 .note{font-size:13px;color:var(--mu);margin:8px 0 0}
 .err{color:var(--bad);font-weight:700;font-size:14px;margin:10px 0 0}
 .preview{border:1px solid var(--bd);border-radius:12px;padding:14px;background:var(--el);font-size:14px;white-space:pre-wrap;margin-top:6px}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:999px;padding:10px 16px;font-weight:700;display:flex;gap:12px;align-items:center;z-index:30;max-width:calc(100% - 24px)}
 .toast button{border:0;background:none;color:#93c5fd;font-weight:800}
 .banner{margin:10px max(3vw,14px) 0;border:1px solid var(--bd);background:var(--el);border-radius:12px;padding:10px 14px;font-size:14px}
+[hidden]{display:none!important}
 .auth{max-width:420px;margin:8vh auto;padding:28px;border:1px solid var(--bd);border-radius:20px;background:var(--bg);box-shadow:0 10px 40px rgb(2 6 23/.08)}
 .auth h1{margin:0 0 4px;font-size:26px}.auth .btn{width:100%;margin-top:16px}
 .who{border:1px solid var(--bd);border-radius:999px;padding:8px 12px;background:var(--bg);font-size:15px;min-height:40px}
@@ -189,7 +195,7 @@ const fmtDT=s=>{if(!s)return'';const d=new Date(s);return isNaN(d)?'':d.toLocale
 const fmtD=s=>{if(!s)return'';const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})};
 const isHttps=u=>/^https:\/\/\S+$/i.test(u||'');
 
-let me=null,leads=[],invoices=[],settings={},people=[],team=[],emailReady=false,tab='leads',loaded=false,dragging=false;
+let me=null,leads=[],invoices=[],payments=[],mailbox='',settings={},people=[],team=[],emailReady=false,tab='leads',loaded=false,dragging=false;
 const admin=()=>me&&(me.role==='owner'||me.role==='admin');
 const personName=id=>people.find(p=>p.id===id)?.name||'';
 
@@ -208,6 +214,73 @@ async function del(col,id){leads=leads.filter(x=>x.id!==id);render();await api({
 async function putSettings(s){const r=await api({a:'saveSettings',settings:s});settings=r.settings;render()}
 async function safe(p,what){try{return await p}catch(e){toast((e&&e.message)||('Could not save '+what+'.'));refresh()}}
 
+/* ---------- payments ---------- */
+// h: what to type in the "how to pay" box; need: the client can't pay without it.
+const METHODS=[
+ {id:'whop',label:'Whop checkout link'},
+ {id:'zelle',label:'Zelle',h:'Zelle to: your email or phone\nName on the account: …',need:1},
+ {id:'wire',label:'Bank wire',h:'Bank name, account name, routing number, account number',need:1},
+ {id:'ach',label:'Bank transfer (ACH)',h:'Bank name, account name, routing number, account number',need:1},
+ {id:'check',label:'Check',h:'Who to make it out to and where to send it'},
+ {id:'cash',label:'Cash',h:'Who they can hand it to, and when'},
+ {id:'card',label:'Card (not through Whop)',h:'How they can pay by card',need:1},
+ {id:'cashapp',label:'Cash App',h:'Your $cashtag',need:1},
+ {id:'venmo',label:'Venmo',h:'Your @username',need:1},
+ {id:'paypal',label:'PayPal',h:'Your PayPal link or email',need:1},
+ {id:'other',label:'Other',h:'How they should pay',need:1}];
+const method=id=>METHODS.find(m=>m.id===id);
+const methodOpts=(sel,none)=>(none?`<option value="" ${sel?'':'selected'}>${none}</option>`:'')+METHODS.map(m=>`<option value="${m.id}" ${m.id===sel?'selected':''}>${m.label}</option>`).join('');
+const r2=n=>Math.round((+n||0)*100)/100;
+const toNum=v=>r2(parseFloat(String(v??'').replace(/[$,\s]/g,'')));
+const isMon=x=>!!x.m||/^Monthly plan/i.test(x.d||'');
+const invPays=i=>payments.filter(p=>p.invoiceId===i.id);
+// An invoice marked paid without a recorded payment counts as paid in full.
+const invPaid=i=>{const a=invPays(i);return a.length?r2(a.reduce((s,p)=>s+p.amount,0)):i.status==='paid'?r2(invTotal(i)):0};
+const invLeft=i=>Math.max(0,r2(invTotal(i)-invPaid(i)));
+const projPart=i=>r2((i.items||[]).filter(x=>!isMon(x)).reduce((s,x)=>s+(+x.qty||0)*(+x.price||0),0));
+// Paid toward the one-time total. Monthly plan payments don't bring it down.
+function projPaid(l,exceptInv){
+  const rec=payments.filter(p=>p.leadId===l.id&&p.toward!=='monthly'&&(!exceptInv||p.invoiceId!==exceptInv)).reduce((s,p)=>s+p.amount,0);
+  const old=invoices.filter(i=>i.leadId===l.id&&i.status==='paid'&&i.id!==exceptInv&&!invPays(i).length).reduce((s,i)=>s+projPart(i),0);
+  return r2(rec+old)}
+const projLeft=l=>r2((+l.amount||0)-projPaid(l));
+async function savePay(p){const r=await api({a:'savePayment',payment:p});upsert(payments,r.payment);for(const i of r.invoices)upsert(invoices,i);render();return r.payment}
+async function delPay(id){const r=await api({a:'deletePayment',id});payments=payments.filter(p=>p.id!==id);for(const i of r.invoices)upsert(invoices,i);render()}
+function balHTML(l){const paid=projPaid(l),left=projLeft(l);
+  return `<div class="bal"><div><span>Deal total</span><strong>${money(l.amount)}</strong></div><div><span>Paid so far</span><strong>${money(paid)}</strong></div><div><span>${left<0?'Paid over by':'Still owed'}</span><strong>${money(Math.abs(left))}</strong></div></div>`}
+// back: what to show once this closes (the lead or invoice it was opened from).
+function paymentDialog(p,back){const isNew=!p.id;p={...p};const l=leads.find(x=>x.id===p.leadId);
+  const inv0=invoices.find(i=>i.id===p.invoiceId);
+  const open=invoices.filter(i=>i.status!=='void'&&(p.leadId?i.leadId===p.leadId:i.id===p.invoiceId)&&(invLeft(i)>0||i.id===p.invoiceId));
+  const who=l?(l.business||l.name):inv0?(inv0.business||inv0.client):'client';
+  const d=openDlg(`<p class="eyebrow">${isNew?'Record a payment':'Payment'}</p><h2>${isNew?'Payment from':'Edit payment from'} ${esc(who||'client')}</h2>
+  ${l&&l.amount?balHTML(l):''}
+  <div class="row"><div><label for="pa">How much they paid</label><input id="pa" class="in" inputmode="decimal" value="${esc(p.amount??'')}" placeholder="$"></div>
+  <div><label for="pd">Date paid</label><input id="pd" class="in" type="date" value="${esc(p.date||today())}"></div>
+  <div><label for="pm">How they paid</label><select id="pm" class="in">${methodOpts(p.method,'Pick one')}</select></div>
+  <div><label for="pi">Which invoice</label><select id="pi" class="in"><option value="">Not for an invoice</option>${open.map(i=>`<option value="${esc(i.id)}" ${i.id===p.invoiceId?'selected':''}>${esc(i.number)} · ${money(invLeft(i))} left</option>`).join('')}</select></div></div>
+  ${l&&l.monthly?`<label for="pt">What it's for</label><select id="pt" class="in"><option value="project">The one-time total</option><option value="monthly" ${p.toward==='monthly'?'selected':''}>The monthly plan</option></select>`:''}
+  <label for="pn">Note (optional)</label><input id="pn" class="in" value="${esc(p.note||'')}" placeholder="Deposit, check number, confirmation number…">
+  <p class="note" id="after"></p><p class="err" id="e" hidden></p>
+  <div class="acts"><button class="btn" id="ok">${isNew?'Record payment':'Save'}</button><span class="grow"></span>${isNew?'':'<button class="link danger" id="rm">Delete</button>'}<button class="link" id="x">Cancel</button></div>`);
+  const toward=()=>d.querySelector('#pt')?.value||(p.toward==='monthly'?'monthly':'project');
+  const note=()=>{const a=toNum(val(d,'#pa')),el=d.querySelector('#after');if(!l||!l.amount||!(a>0)||toward()==='monthly'){el.textContent='';return}
+    const left=r2(projLeft(l)+(isNew||p.toward==='monthly'?0:p.amount)-a);el.textContent=left>0?`Left to pay after this: ${money(left)}`:left===0?'This pays off the one-time total.':`This is ${money(-left)} more than they owe.`};
+  d.querySelector('#pa').oninput=note;d.querySelector('#pt')?.addEventListener('change',note);
+  d.querySelector('#pi').onchange=e=>{const i=invoices.find(x=>x.id===e.target.value);if(i){d.querySelector('#pa').value=invLeft(i)||val(d,'#pa');if(i.method&&!val(d,'#pm'))d.querySelector('#pm').value=i.method;const t=d.querySelector('#pt');if(t&&i.items.length)t.value=i.items.every(isMon)?'monthly':'project'}note()};
+  note();
+  const done=()=>{if(back)back();else closeDlg()};
+  d.querySelector('#x').onclick=done;
+  const id=p.id||uid();
+  d.querySelector('#ok').onclick=async()=>{const e=d.querySelector('#e'),b=d.querySelector('#ok');const bad=m=>{e.hidden=false;e.textContent=m;b.disabled=false};
+    const n={id,leadId:p.leadId||null,invoiceId:val(d,'#pi')||null,amount:toNum(val(d,'#pa')),date:val(d,'#pd'),method:val(d,'#pm'),note:val(d,'#pn'),toward:toward()};
+    if(!(n.amount>0))return bad('Enter how much they paid.');if(!n.method)return bad('Pick how they paid.');if(!n.date)return bad('Pick the date they paid.');
+    b.disabled=true;try{await savePay(n)}catch(x){return bad(x.message)}
+    done();toast(isNew?`${money(n.amount)} recorded`:'Payment saved')};
+  d.querySelector('#rm')?.addEventListener('click',async e=>{e.target.disabled=true;const copy={...p};try{await delPay(p.id)}catch(x){e.target.disabled=false;return toast(x.message)}
+    done();toast('Payment deleted',()=>safe(savePay(copy),'the undo'))})}
+const payRow=p=>`<li><button type="button" data-pay="${esc(p.id)}"><span>${esc(fmtD(p.date))} · ${esc(method(p.method)?.label||p.method)}${p.toward==='monthly'?' · monthly plan':''}${p.note?`<span class="sub"> · ${esc(p.note)}</span>`:''}</span><b>${money(p.amount)}</b></button></li>`;
+
 /* ---------- toast with undo ---------- */
 let tTimer;
 function toast(msg,undo){clearTimeout(tTimer);const el=document.createElement('div');el.className='toast';el.setAttribute('role','status');
@@ -223,7 +296,7 @@ function renderFigs(){
   const closedMo=leads.filter(l=>l.status==='closed'&&(l.closedAt||'').slice(0,7)===mo&&(admin()||l.closedBy===me?.id));
   const sold=closedMo.reduce((s,l)=>s+(+l.amount||0),0);
   let f=[['Open leads',open],['Appointments',appts],[admin()?'Sold this month':'My sales this month',money(sold)+(closedMo.length?' · '+closedMo.length:'')]];
-  if(admin()){const unpaid=invoices.filter(i=>i.status==='sent').reduce((s,i)=>s+invTotal(i),0);f.push(['Unpaid invoices',money(unpaid)])}
+  if(admin()){const unpaid=invoices.filter(i=>i.status==='sent').reduce((s,i)=>s+invLeft(i),0);f.push(['Unpaid invoices',money(unpaid)])}
   else f.push(['My leads',leads.filter(l=>l.assignedTo===me?.id&&!['closed','not_interested'].includes(l.status)).length]);
   $('#figs').innerHTML=f.map(([a,b])=>`<div class="fig"><span>${a}</span><strong>${esc(b)}</strong></div>`).join('');
 }
@@ -237,7 +310,7 @@ function cardHTML(l){
   if(l.assignedTo)t+=`<span class="tag t-ac">${l.assignedTo===me?.id?'Mine':esc(personName(l.assignedTo)||'Assigned')}</span>`;
   if(l.status==='closed'){t+=l.amount!=null?`<span class="tag t-ok">${esc(money(l.amount))}${l.monthly?' + '+esc(money(l.monthly))+'/mo':''}</span>`:`<span class="tag t-ok">Closed${l.closedBy?' by '+esc(personName(l.closedBy)):''}</span>`;
     const names=dealItems(l).map(x=>x.n).filter(Boolean);if(names.length)t+=`<span class="tag t-ac" title="${esc(names.join(', '))}">${esc(names[0])}${names.length>1?' +'+(names.length-1):''}</span>`;
-    if(admin()){const iv=leadInv(l);if(!iv.length)t+=`<span class="tag t-am">Not invoiced</span>`;else{const paid=iv.filter(i=>i.status==='paid').length,sent=iv.filter(i=>i.status==='sent').length;if(sent)t+=`<span class="tag t-rd">${sent} unpaid</span>`;if(paid)t+=`<span class="tag t-ok">${paid} paid</span>`}}}
+    if(admin()){const iv=leadInv(l);const left=+l.amount?projLeft(l):null,got=projPaid(l);if(left!=null&&left<=0)t+=`<span class="tag t-ok">Paid off</span>`;else if(got)t+=`<span class="tag t-am">${esc(money(left))} left</span>`;if(!iv.length){if(left==null||left>0)t+=`<span class="tag t-am">Not invoiced</span>`}else{const paid=iv.filter(i=>i.status==='paid').length,sent=iv.filter(i=>i.status==='sent').length;if(sent)t+=`<span class="tag t-rd">${sent} unpaid</span>`;if(paid)t+=`<span class="tag t-ok">${paid} paid</span>`}}}
   return `<button type="button" class="lead" draggable="true" data-id="${esc(l.id)}"><p class="nm">${esc(l.name||'No name')}</p><p class="sub">${esc([l.business,l.trade].filter(Boolean).join(' · ')||l.phone||'No details')}</p>${l.business&&l.phone?`<p class="sub">${esc(l.phone)}</p>`:''}${t}</button>`}
 function renderBoard(){
   const q=$('#q').value.trim().toLowerCase();
@@ -324,8 +397,8 @@ function closeDialog(l){
 
 function askInvoice(l){const d=openDlg(`<p class="eyebrow">Next step</p><h2>Invoice ${esc(l.name||'this client')} now?</h2>
   <p>Closed for ${money(l.amount)}${l.monthly?' plus '+money(l.monthly)+'/mo':''}.</p>
-  <div class="acts"><button class="btn" id="dep">Invoice the 50% deposit</button><button class="ghost" id="full">Invoice the full amount</button><button class="link" id="x">Later</button></div>`);
-  d.querySelector('#x').onclick=closeDlg;d.querySelector('#dep').onclick=()=>invoiceDialog(newInvoice(l,'deposit'));d.querySelector('#full').onclick=()=>invoiceDialog(newInvoice(l,'full'))}
+  <div class="acts"><button class="btn" id="dep">Invoice the 50% deposit</button><button class="ghost" id="full">Invoice the full amount</button><button class="ghost" id="cust">Invoice another amount</button><button class="ghost" id="rec">They already paid something</button><button class="link" id="x">Later</button></div>`);
+  d.querySelector('#x').onclick=closeDlg;d.querySelector('#dep').onclick=()=>invoiceDialog(newInvoice(l,'deposit'));d.querySelector('#full').onclick=()=>invoiceDialog(newInvoice(l,'full'));d.querySelector('#cust').onclick=()=>invoiceDialog(newInvoice(l,'part'));d.querySelector('#rec').onclick=()=>paymentDialog({leadId:l.id})}
 
 function leadDialog(l){const isNew=!l;l=l||{id:uid(),status:'new',createdAt:new Date().toISOString()};
   const iv=admin()?invoices.filter(i=>i.leadId===l.id):[];
@@ -341,10 +414,12 @@ function leadDialog(l){const isNew=!l;l=l||{id:uid(),status:'new',createdAt:new 
   <label for="no">Notes</label><textarea id="no" class="in">${esc(l.notes||'')}</textarea>
   ${l.status==='closed'?`<p class="note">Closed ${esc(fmtD(l.closedAt))}${l.closedBy?' by '+esc(personName(l.closedBy)):''}${l.amount!=null?' for '+money(l.amount)+(l.monthly?' + '+money(l.monthly)+'/mo':''):''}: ${esc(dealItems(l).map(x=>x.n+(x.p!=null&&l.amount!=null?' '+money(x.p)+(x.m?'/mo':''):'')).join(', '))}</p>`:''}
   ${(l.status==='appointment'||l.status==='callback')&&l.when?`<p class="note">${l.status==='appointment'?esc(l.apptType||'Appointment'):'Call back'}: ${esc(fmtDT(l.when))}</p>`:''}
-  ${iv.length?`<label>Invoices</label>${iv.map(i=>`<button type="button" class="ghost" data-inv="${esc(i.id)}" style="margin:0 6px 6px 0">${esc(i.number)} · ${money(invTotal(i))} · ${esc(i.status)}</button>`).join('')}`:''}
+  ${admin()&&!isNew&&(l.status==='closed'||payments.some(p=>p.leadId===l.id))?`<label>Payments</label>${+l.amount?balHTML(l):''}<ul class="pays">${payments.filter(p=>p.leadId===l.id).map(payRow).join('')}</ul>`:''}
+  ${iv.length?`<label>Invoices</label>${iv.map(i=>`<button type="button" class="ghost" data-inv="${esc(i.id)}" style="margin:0 6px 6px 0">${esc(i.number)} · ${money(invTotal(i))} · ${i.status==='sent'?(invPaid(i)?money(invLeft(i))+' left':'unpaid'):esc(i.status)}</button>`).join('')}`:''}
   <p class="err" id="e" hidden></p>
   <div class="acts"><button class="btn" id="ok">${isNew?'Add lead':'Save'}</button>
-  ${!isNew&&admin()?`<button class="ghost" id="inv">Create invoice</button>`:''}
+  ${!isNew&&admin()&&l.status==='closed'?`<button class="ghost" id="pay">Record payment</button>`:''}
+  ${!isNew&&admin()?`<button class="ghost" id="inv">${l.status==='closed'&&projPaid(l)&&projLeft(l)>0?'Invoice next payment':'Create invoice'}</button>`:''}
   ${!isNew&&l.status==='closed'&&(admin()||l.closedBy===me.id)?`<button class="ghost" id="ec">Edit close</button>`:''}
   ${!isNew&&(l.status==='appointment'||l.status==='callback')?`<button class="ghost" id="et">Change time</button>`:''}
   <span class="grow"></span>${!isNew&&admin()?`<button class="link danger" id="del">Delete</button>`:''}<button class="link" id="x">Cancel</button></div>`);
@@ -356,19 +431,34 @@ function leadDialog(l){const isNew=!l;l=l||{id:uid(),status:'new',createdAt:new 
     if(st!==l.status&&!isNew){safe(put('leads',n),'the lead');closeDlg();moveLead(n,st);return}
     if(isNew&&st!=='new'){n.status='new';safe(put('leads',n),'the lead');closeDlg();moveLead(n,st);return}
     closeDlg();safe(put('leads',n),'the lead');toast(isNew?'Lead added':'Saved')};
-  d.querySelector('#inv')?.addEventListener('click',()=>{safe(put('leads',collect()),'the lead');invoiceDialog(newInvoice(collect(),l.status==='closed'&&!iv.length?'deposit':'blank'))});
+  d.querySelector('#inv')?.addEventListener('click',()=>{safe(put('leads',collect()),'the lead');const n=collect();invoiceDialog(newInvoice(n,l.status!=='closed'?'blank':projPaid(l)||iv.some(i=>i.status!=='void')?'part':'deposit'))});
+  const again=()=>leadDialog(leads.find(x=>x.id===l.id)||l);
+  d.querySelector('#pay')?.addEventListener('click',()=>{safe(put('leads',collect()),'the lead');paymentDialog({leadId:l.id},again)});
+  d.querySelectorAll('[data-pay]').forEach(b=>b.onclick=()=>{safe(put('leads',collect()),'the lead');paymentDialog(payments.find(p=>p.id===b.dataset.pay),again)});
   d.querySelector('#ec')?.addEventListener('click',()=>closeDialog(collect()));
   d.querySelector('#et')?.addEventListener('click',()=>timeDialog(collect(),l.status));
   d.querySelector('#del')?.addEventListener('click',()=>{const copy={...l};closeDlg();safe(del('leads',l.id),'the delete');toast('Lead deleted',()=>safe(put('leads',copy),'the undo'))})}
 
 /* ---------- invoices ---------- */
 const invTotal=i=>(i.items||[]).reduce((s,x)=>s+(+x.qty||0)*(+x.price||0),0);
+const addMonth=s=>{const [y,m,d]=s.split('-').map(Number);const last=new Date(y,m+1,0).getDate();const t=new Date(y,m,Math.min(d,last));return t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0')};
+const partLine=(l,price)=>({d:'Payment toward your balance: '+(dealItems(l).filter(x=>!x.m).map(x=>x.n).join(', ')||'Project'),qty:1,price});
+// What the balance box on an invoice says. null when there is no deal total.
+function invBal(o){const l=leads.find(x=>x.id===o.leadId);if(!l||!(+l.amount))return null;const part=projPart(o);if(!part)return null;
+  const paid=projPaid(l,o.id);return {total:+l.amount,paid,now:part,after:r2(l.amount-paid-part)}}
 function newInvoice(l,kind){const one=dealItems(l).filter(x=>!x.m),mon=dealItems(l).filter(x=>x.m);
   let items=[];const amt=+l.amount||0;const names=one.map(x=>x.n).join(', ')||'Project';
   if(kind==='deposit'&&amt)items=[{d:'50% deposit to start: '+names,qty:1,price:Math.round(amt*50)/100}];
   else if(kind==='full'&&amt)items=one.length&&one.every(x=>x.p!=null)&&Math.abs(one.reduce((s,x)=>s+x.p,0)-amt)<0.01?one.map(x=>({d:x.n,qty:1,price:x.p})):[{d:names,qty:1,price:amt}];
+  // Next payment: same amount as the last one, and due a month after it.
+  let due=addDays(today(),settings.terms?+settings.terms:7);
+  if(kind==='part'&&amt){const last=invoices.filter(i=>i.leadId===l.id&&i.kind==='part'&&i.status!=='void').sort((a,b)=>String(b.number).localeCompare(String(a.number)))[0];
+    const left=Math.max(0,projLeft(l));items=[partLine(l,last?Math.min(projPart(last),left):'')];
+    if(last?.due){const n=addMonth(last.due);if(n>=today())due=n}}
   if(!items.length)items=[{d:'',qty:1,price:''}];
-  return {id:uid(),leadId:l.id,client:l.name||'',business:l.business||'',email:l.email||'',number:'',issued:today(),due:addDays(today(),settings.terms?+settings.terms:7),items,payLink:settings.payLink||'',note:'',status:'draft',kind,_new:true,_mon:mon}}
+  const prev=invoices.filter(i=>i.leadId===l.id&&i.method&&i.status!=='void').sort((a,b)=>String(b.number).localeCompare(String(a.number)))[0];
+  const mt=prev?.method||'whop';
+  return {id:uid(),leadId:l.id,client:l.name||'',business:l.business||'',email:l.email||'',number:'',issued:today(),due,items,method:mt,payInfo:mt==='whop'?'':(prev?.payInfo||settings.methods?.[mt]||''),showBalance:!!amt,payLink:settings.payLink||'',note:'',status:'draft',kind,_new:true,_mon:mon}}
 function invoiceDialog(inv){inv=JSON.parse(JSON.stringify(inv));const isNew=!!inv._new;delete inv._new;const mon=inv._mon||[];delete inv._mon;
   const l=leads.find(x=>x.id===inv.leadId);
   const d=openDlg(`<p class="eyebrow">${inv.number?'Invoice '+esc(inv.number)+' · '+esc(inv.status):'New invoice · draft'}</p><h2>${isNew?'New invoice':'Invoice'} for ${esc(inv.business||inv.client||'client')}</h2>
@@ -376,49 +466,64 @@ function invoiceDialog(inv){inv=JSON.parse(JSON.stringify(inv));const isNew=!!in
   <div><label for="ib">Business</label><input id="ib" class="in" value="${esc(inv.business)}"></div>
   <div><label for="ie">Send to (email)</label><input id="ie" class="in" type="email" value="${esc(inv.email)}"></div>
   <div><label for="idue">Due date</label><input id="idue" class="in" type="date" value="${esc(inv.due)}"></div></div>
-  <label>Fill from the close</label><div class="chips">${l&&l.amount?`<button type="button" data-k="deposit">50% deposit</button><button type="button" data-k="balance">50% balance</button><button type="button" data-k="full">Full amount</button>`:''}${l&&l.monthly?`<button type="button" data-k="monthly">First month (${money(l.monthly)})</button>`:''}<button type="button" data-k="line">+ Add line</button></div>
+  ${l&&+l.amount?`<label>This deal</label>${balHTML(l)}`:''}
+  <label>What to charge this time</label><div class="chips">${l&&+l.amount?`<button type="button" data-k="part">Custom amount</button>${projPaid(l)?'':'<button type="button" data-k="deposit">50% deposit</button>'}${projLeft(l)>0?`<button type="button" data-k="balance">All that's left (${money(projLeft(l))})</button>`:''}`:''}${l&&l.monthly?`<button type="button" data-k="monthly">Monthly plan (${money(l.monthly)})</button>`:''}<button type="button" data-k="line">+ Add line</button></div>
   <label>Line items</label><div class="items" id="items"></div>
-  <div class="tot"><span>Amount due</span><span id="tot"></span></div>
-  <label for="ipl">Whop pay link</label><input id="ipl" class="in" value="${esc(inv.payLink)}" placeholder="https://whop.com/checkout/plan_…">
-  <details class="note"><summary style="cursor:pointer;font-weight:700">How to make a Whop link for <span id="amt"></span></summary><ol style="margin:6px 0 0;padding-left:20px"><li>In your Whop dashboard, open the product you use for client payments (or create one, such as "Client invoice").</li><li>Add a pricing plan: one-time payment, price = the amount due above. Name it with the invoice number so you can find it.</li><li>Copy the plan's checkout link (it looks like whop.com/checkout/plan_…) and paste it above.</li></ol><p style="margin:6px 0 0">The email shows it as a Pay now button. When Whop says they paid, mark the invoice paid here.</p></details>
+  <div class="tot"><span>Amount due</span><span id="tot"></span></div><p class="note" id="aft"></p>
+  ${l&&+l.amount?`<label class="tick"><input type="checkbox" id="ibal" ${inv.showBalance?'checked':''}> Show the client their total, what they've paid and what's left</label>`:''}
+  <label for="imt">How they're going to pay</label><select id="imt" class="in">${methodOpts(inv.method||'whop')}</select>
+  <div id="infoBox"><label for="ipi">What the client needs to know to pay</label><textarea id="ipi" class="in">${esc(inv.payInfo||'')}</textarea><label class="tick"><input type="checkbox" id="irem"> <span id="iremt"></span></label></div>
+  <div id="whopBox"><label for="ipl">Whop pay link</label><input id="ipl" class="in" value="${esc(inv.payLink)}" placeholder="https://whop.com/checkout/plan_…">
+  <details class="note"><summary style="cursor:pointer;font-weight:700">How to make a Whop link for <span id="amt"></span></summary><ol style="margin:6px 0 0;padding-left:20px"><li>In your Whop dashboard, open the product you use for client payments (or create one, such as "Client invoice").</li><li>Add a pricing plan: one-time payment, price = the amount due above. Name it with the invoice number so you can find it.</li><li>Copy the plan's checkout link (it looks like whop.com/checkout/plan_…) and paste it above.</li></ol><p style="margin:6px 0 0">The email shows it as a Pay now button. When Whop says they paid, record the payment here.</p></details></div>
+  ${invPays(inv).length?`<label>Payments on this invoice</label><ul class="pays">${invPays(inv).map(payRow).join('')}</ul>`:''}
   <label for="inote">Note to the client</label><textarea id="inote" class="in" placeholder="Thanks for choosing us…">${esc(inv.note)}</textarea>
   <details style="margin-top:12px"><summary style="cursor:pointer;font-weight:700">Preview the email</summary><div class="preview" id="pv"></div></details>
   <p class="err" id="e" hidden></p>
   <div class="acts"><button class="btn" id="send">${emailReady?'Send by email':'Copy email to send'}</button><button class="ghost" id="save">Save${inv.status==='draft'?' draft':''}</button>
-  ${inv.status==='sent'?'<button class="ghost" id="paid">Mark paid</button>':''}${inv.status==='paid'?'<button class="ghost" id="unpaid">Mark unpaid</button>':''}
+  ${!isNew&&inv.status!=='void'&&invLeft(inv)>0?'<button class="ghost" id="paid">Record payment</button>':''}${inv.status==='paid'&&!invPays(inv).length?'<button class="ghost" id="unpaid">Mark unpaid</button>':''}
   <span class="grow"></span>${!isNew&&inv.status!=='void'?'<button class="link danger" id="void">Void</button>':''}<button class="link" id="x">Close</button></div>`,true);
   const items=d.querySelector('#items');
   const drawItems=()=>{items.innerHTML=inv.items.map((x,i)=>`<div class="it"><input class="in" data-f="d" data-i="${i}" value="${esc(x.d)}" placeholder="Description" aria-label="Description"><input class="in" data-f="qty" data-i="${i}" value="${esc(x.qty)}" inputmode="decimal" aria-label="Quantity"><input class="in" data-f="price" data-i="${i}" value="${esc(x.price)}" inputmode="decimal" placeholder="Price" aria-label="Price"><button type="button" class="link" data-rm="${i}" aria-label="Remove line">✕</button></div>`).join('');sync()};
-  const sync=()=>{d.querySelector('#tot').textContent=money(invTotal(inv));d.querySelector('#amt').textContent=money(invTotal(inv));d.querySelector('#pv').textContent=emailText(read())};
-  const read=()=>({...inv,client:val(d,'#ic'),business:val(d,'#ib'),email:val(d,'#ie'),due:val(d,'#idue'),payLink:val(d,'#ipl'),note:d.querySelector('#inote').value});
+  const sync=()=>{const b=invBal(read()),aft=d.querySelector('#aft');aft.textContent=b?(b.after<0?`This is ${money(-b.after)} more than they still owe.`:`Left to pay after this: ${money(b.after)}`):'';aft.className=b&&b.after<0?'err':'note';d.querySelector('#tot').textContent=money(invTotal(inv));d.querySelector('#amt').textContent=money(invTotal(inv));d.querySelector('#pv').textContent=emailText(read())};
+  const read=()=>({...inv,client:val(d,'#ic'),business:val(d,'#ib'),email:val(d,'#ie'),due:val(d,'#idue'),method:val(d,'#imt'),payInfo:val(d,'#imt')==='whop'?'':val(d,'#ipi'),showBalance:!!d.querySelector('#ibal')?.checked,payLink:val(d,'#ipl'),note:d.querySelector('#inote').value});
   items.addEventListener('input',e=>{const t=e.target;if(t.dataset.f){let v=t.value;if(t.dataset.f!=='d')v=v.replace(/[$,]/g,'');inv.items[+t.dataset.i][t.dataset.f]=v;sync()}});
   items.addEventListener('click',e=>{const r=e.target.dataset.rm;if(r!=null){inv.items.splice(+r,1);if(!inv.items.length)inv.items.push({d:'',qty:1,price:''});drawItems()}});
   d.querySelectorAll('input:not(.items input),textarea').forEach(x=>x.addEventListener('input',sync));
+  d.querySelector('#ibal')?.addEventListener('change',sync);
+  const showMethod=()=>{const m=method(val(d,'#imt')),w=m.id==='whop';d.querySelector('#whopBox').hidden=!w;d.querySelector('#infoBox').hidden=w;
+    d.querySelector('#ipi').placeholder=m.h||'';d.querySelector('#iremt').textContent=`Use this every time I pick ${m.label}`;d.querySelector('#irem').checked=!w&&!settings.methods?.[m.id]};
+  d.querySelector('#imt').onchange=()=>{const m=val(d,'#imt');d.querySelector('#ipi').value=m===inv.method&&inv.payInfo?inv.payInfo:settings.methods?.[m]||'';showMethod();sync()};
+  showMethod();
+  const remember=async o=>{if(o.method!=='whop'&&o.payInfo&&d.querySelector('#irem').checked&&settings.methods?.[o.method]!==o.payInfo)await putSettings({...settings,packages:settings.packages||[],methods:{...(settings.methods||{}),[o.method]:o.payInfo}})};
   const oneNames=()=>dealItems(l).filter(x=>!x.m).map(x=>x.n).join(', ')||'Project';
   d.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{const k=b.dataset.k,a=+l?.amount||0;
     const blank=inv.items.length===1&&!inv.items[0].d&&!inv.items[0].price;if(blank)inv.items=[];
-    if(k==='deposit')inv.items.push({d:'50% deposit to start: '+oneNames(),qty:1,price:Math.round(a*50)/100});
-    if(k==='balance')inv.items.push({d:'Remaining 50% balance: '+oneNames(),qty:1,price:Math.round(a*50)/100});
-    if(k==='full')inv.items.push({d:oneNames(),qty:1,price:a});
-    if(k==='monthly')inv.items.push({d:'Monthly plan, first month: '+(dealItems(l).filter(x=>x.m).map(x=>x.n).join(', ')||'support'),qty:1,price:+l.monthly});
-    if(k==='line')inv.items.push({d:'',qty:1,price:''});drawItems()});
+    if(k==='deposit')inv.items=[...inv.items.filter(x=>isMon(x)),{d:'50% deposit to start: '+oneNames(),qty:1,price:Math.round(a*50)/100}];
+    if(k==='part'||k==='balance'){const n=partLine(l,k==='part'?'':projLeft(l));inv.items=[...inv.items.filter(x=>isMon(x)),n];inv.kind='part'}
+    if(k==='monthly')inv.items.push({m:true,d:'Monthly plan: '+(dealItems(l).filter(x=>x.m).map(x=>x.n).join(', ')||'support'),qty:1,price:+l.monthly});
+    if(k==='line')inv.items.push({d:'',qty:1,price:''});drawItems();if(k==='part')d.querySelector('#items .it:last-child [data-f=price]').focus()});
   drawItems();
   const err=m=>{const e=d.querySelector('#e');e.hidden=!m;e.textContent=m||''};
-  const clean=o=>({...o,items:o.items.filter(x=>x.d||x.price).map(x=>({d:x.d,qty:+x.qty||1,price:+x.price||0}))});
+  const clean=o=>({...o,items:o.items.filter(x=>x.d||x.price).map(x=>({d:x.d,qty:+x.qty||1,price:+x.price||0,...(x.m?{m:true}:{})}))});
   d.querySelector('#x').onclick=closeDlg;
-  d.querySelector('#save').onclick=()=>{const o=clean(read());if(!o.items.length)return err('Add at least one line item.');closeDlg();safe(put('invoices',o).then(x=>x&&toast(`Invoice ${x.number} saved`)),'the invoice')};
-  d.querySelector('#paid')?.addEventListener('click',()=>{const o={...clean(read()),status:'paid',paidAt:today()};safe(put('invoices',o),'the invoice');closeDlg();toast(`${o.number} marked paid`)});
+  d.querySelector('#save').onclick=()=>{const o=clean(read());if(!o.items.length)return err('Add at least one line item.');safe(remember(o),'how to pay');closeDlg();safe(put('invoices',o).then(x=>x&&toast(`Invoice ${x.number} saved`)),'the invoice')};
+  const reopen=()=>{const i=invoices.find(x=>x.id===inv.id);if(i)invoiceDialog(i);else closeDlg()};
+  d.querySelector('#paid')?.addEventListener('click',async e=>{const o=clean(read());if(!o.items.length)return err('Add at least one line item.');e.target.disabled=true;let i;try{i=await put('invoices',o)}catch(x){e.target.disabled=false;return err(x.message)}
+    paymentDialog({leadId:i.leadId,invoiceId:i.id,amount:invLeft(i),method:i.method,toward:i.items.every(isMon)?'monthly':'project'},reopen)});
+  d.querySelectorAll('[data-pay]').forEach(b=>b.onclick=()=>paymentDialog(payments.find(p=>p.id===b.dataset.pay),reopen));
   d.querySelector('#unpaid')?.addEventListener('click',()=>{const o={...clean(read()),status:'sent'};delete o.paidAt;safe(put('invoices',o),'the invoice');closeDlg();toast(`${o.number} marked unpaid`)});
   d.querySelector('#void')?.addEventListener('click',()=>{const before=JSON.parse(JSON.stringify(inv));const o={...clean(read()),status:'void'};safe(put('invoices',o),'the invoice');closeDlg();toast(`${o.number} voided`,()=>safe(put('invoices',before),'the undo'))});
   d.querySelector('#send').onclick=async()=>{let o=clean(read());
     if(!o.items.length)return err('Add at least one line item.');if(!(invTotal(o)>0))return err('The amount due must be more than $0.');
     if(!/^\S+@\S+\.\S+$/.test(o.email))return err('Add the client\'s email address.');
     if(o.payLink&&!isHttps(o.payLink))return err('The pay link must start with https://');
-    if(!o.payLink&&!settings.payInstructions)return err('Add a Whop pay link, or add how to pay in Settings, so the client knows how to pay.');
+    if(!(invTotal(o)-invPaid(o)>0))return err('This invoice is already paid.');
+    if(o.method==='whop'&&!o.payLink)return err('Paste the Whop checkout link, or pick another way to pay.');
+    if(method(o.method).need&&!o.payInfo)return err(`Add what the client needs to pay by ${method(o.method).label}.`);
     const btn=d.querySelector('#send');btn.disabled=true;btn.textContent=emailReady?'Sending…':'Saving…';
-    let saved;try{saved=await put('invoices',o)}catch(e){btn.disabled=false;btn.textContent=emailReady?'Send by email':'Copy email to send';return err(e.message)}
+    let saved;try{saved=await put('invoices',o);safe(remember(o),'how to pay')}catch(e){btn.disabled=false;btn.textContent=emailReady?'Send by email':'Copy email to send';return err(e.message)}
     inv.id=saved.id;inv.number=saved.number;o={...o,id:saved.id,number:saved.number};
-    const subj=`Invoice ${o.number} from ${settings.bizName||'Commonwealth AI Integrations'}: ${money(invTotal(o))} due ${fmtD(o.due)}`;
+    const subj=`Invoice ${o.number} from ${settings.bizName||'Commonwealth AI Integrations'}: ${money(invLeft(o))} due ${fmtD(o.due)}`;
     if(emailReady){try{const r=await api({a:'sendInvoice',id:o.id,subject:subj,text:emailText(o),html:emailHTML(o)});upsert(invoices,r.invoice);render();closeDlg();toast(`${o.number} sent to ${o.email}`)}
       catch(e){btn.disabled=false;btn.textContent='Send by email';err('Email did not send: '+e.message+' You can copy it instead.');mailFallback(d,o,subj)}}
     else{btn.hidden=true;mailFallback(d,o,subj)}};
@@ -429,17 +534,24 @@ function mailFallback(d,o,subj){const text=emailText(o);
   d.querySelector('.acts').before(box);box.scrollIntoView({behavior:'smooth',block:'start'});
   box.querySelector('[data-c]').onclick=async e=>{try{await navigator.clipboard.writeText('Subject: '+subj+'\n\n'+text);e.target.textContent='Copied'}catch(x){e.target.textContent='Select the text above and copy it'}};
   box.querySelector('[data-s]').onclick=()=>{const s={...o,status:'sent',sentAt:new Date().toISOString()};closeDlg();safe(put('invoices',s).then(()=>toast(`${o.number} marked as sent`)),'the invoice')}}
-function emailText(o){const biz=settings.bizName||'Commonwealth AI Integrations';
-  return `Hi ${(o.client||'there').split(' ')[0]},\n\n${o.note?o.note+'\n\n':''}Here is invoice ${o.number||'CW-____'} from ${biz}.\n\n${o.items.filter(x=>x.d||x.price).map(x=>`${x.d||'Item'}${+x.qty>1?' x'+x.qty:''}: ${money((+x.qty||1)*(+x.price||0))}`).join('\n')}\n\nAmount due: ${money(invTotal(o))}\nDue by: ${fmtD(o.due)}\n\n${o.payLink?'Pay securely through Whop: '+o.payLink+'\n\n':''}${settings.payInstructions?settings.payInstructions+'\n\n':''}Thank you,\n${settings.signature||biz}${settings.phone?'\n'+settings.phone:''}`}
-function emailHTML(o){const biz=esc(settings.bizName||'Commonwealth AI Integrations');
-  const rows=o.items.map(x=>`<tr><td style="padding:8px 0;border-bottom:1px solid #e2e8f0">${esc(x.d||'Item')}${+x.qty>1?' × '+esc(x.qty):''}</td><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;text-align:right">${esc(money((+x.qty||1)*(+x.price||0)))}</td></tr>`).join('');
-  return `<div style="font-family:Arial,sans-serif;color:#0f172a;max-width:560px"><p>Hi ${esc((o.client||'there').split(' ')[0])},</p>${o.note?`<p>${esc(o.note).replace(/\n/g,'<br>')}</p>`:''}<p>Here is invoice <b>${esc(o.number)}</b> from ${biz}.</p><table style="width:100%;border-collapse:collapse">${rows}<tr><td style="padding:10px 0;font-weight:bold">Amount due</td><td style="padding:10px 0;text-align:right;font-weight:bold">${esc(money(invTotal(o)))}</td></tr></table><p>Due by ${esc(fmtD(o.due))}</p>${isHttps(o.payLink)?`<p><a href="${esc(o.payLink)}" style="display:inline-block;background:#2563eb;color:#fff;padding:12px 22px;border-radius:999px;text-decoration:none;font-weight:bold">Pay now</a></p>`:''}${settings.payInstructions?`<p>${esc(settings.payInstructions).replace(/\n/g,'<br>')}</p>`:''}<p>Thank you,<br>${esc(settings.signature||settings.bizName||'Commonwealth AI Integrations')}${settings.phone?'<br>'+esc(settings.phone):''}</p></div>`}
+// Lines under the items: what's already paid on this invoice, then the balance.
+function dueLines(o){const got=invPaid(o),b=o.showBalance?invBal(o):null;
+  return {got,due:r2(invTotal(o)-got),bal:b?[['Project total',money(b.total)],['Paid before this invoice',money(b.paid)],['This invoice',money(b.now)],['Left after this invoice',money(Math.max(0,b.after))]]:[]}}
+// Older invoices have no method saved: show the link and the general instructions.
+function howToPay(o){const m=method(o.method);if(!m||m.id==='whop')return {title:'',link:isHttps(o.payLink)?o.payLink:'',info:settings.payInstructions||''};
+  return {title:'Pay by '+(m.id==='other'?'':m.label).trim(),link:'',info:o.payInfo||'',other:m.id==='other'}}
+function emailText(o){const biz=settings.bizName||'Commonwealth AI Integrations',x=dueLines(o),h=howToPay(o);
+  return `Hi ${(o.client||'there').split(' ')[0]},\n\n${o.note?o.note+'\n\n':''}Here is invoice ${o.number||'CW-____'} from ${biz}.\n\n${o.items.filter(x=>x.d||x.price).map(x=>`${x.d||'Item'}${+x.qty>1?' x'+x.qty:''}: ${money((+x.qty||1)*(+x.price||0))}`).join('\n')}\n\n${x.got?`Already paid on this invoice: ${money(x.got)}\n`:''}Amount due: ${money(x.due)}\nDue by: ${fmtD(o.due)}\n\n${x.bal.length?x.bal.map(r=>r.join(': ')).join('\n')+'\n\n':''}${h.link?'Pay securely through Whop: '+h.link+'\n\n':''}${h.title?(h.other?'How to pay':h.title)+(h.info?':\n':'.\n\n'):''}${h.info?h.info+'\n\n':''}Thank you,\n${settings.signature||biz}${settings.phone?'\n'+settings.phone:''}`}
+function emailHTML(o){const biz=esc(settings.bizName||'Commonwealth AI Integrations'),z=dueLines(o),h=howToPay(o),br=t=>esc(t).replace(/\n/g,'<br>');
+  const rows=o.items.map(x=>`<tr><td style="padding:8px 0;border-bottom:1px solid #e2e8f0">${esc(x.d||'Item')}${+x.qty>1?' × '+esc(x.qty):''}</td><td style="padding:8px 0;border-bottom:1px solid #e2e8f0;text-align:right">${esc(money((+x.qty||1)*(+x.price||0)))}</td></tr>`).join('')+(z.got?`<tr><td style="padding:8px 0">Already paid on this invoice</td><td style="padding:8px 0;text-align:right">-${esc(money(z.got))}</td></tr>`:'');
+  const bal=z.bal.length?`<table style="width:100%;border-collapse:collapse;background:#f1f5f9;font-size:14px;margin:0 0 16px">${z.bal.map(([a,b],i)=>`<tr><td style="padding:6px 12px;${i===3?'font-weight:bold':''}">${esc(a)}</td><td style="padding:6px 12px;text-align:right;${i===3?'font-weight:bold':''}">${esc(b)}</td></tr>`).join('')}</table>`:'';
+  return `<div style="font-family:Arial,sans-serif;color:#0f172a;max-width:560px"><p>Hi ${esc((o.client||'there').split(' ')[0])},</p>${o.note?`<p>${br(o.note)}</p>`:''}<p>Here is invoice <b>${esc(o.number)}</b> from ${biz}.</p><table style="width:100%;border-collapse:collapse">${rows}<tr><td style="padding:10px 0;font-weight:bold">Amount due</td><td style="padding:10px 0;text-align:right;font-weight:bold">${esc(money(z.due))}</td></tr></table><p>Due by ${esc(fmtD(o.due))}</p>${bal}${h.link?`<p><a href="${esc(h.link)}" style="display:inline-block;background:#2563eb;color:#fff;padding:12px 22px;border-radius:999px;text-decoration:none;font-weight:bold">Pay now</a></p>`:''}${h.title?`<p><b>${esc(h.other?'How to pay':h.title)}</b>${h.info?'<br>'+br(h.info):''}</p>`:h.info?`<p>${br(h.info)}</p>`:''}<p>Thank you,<br>${esc(settings.signature||settings.bizName||'Commonwealth AI Integrations')}${settings.phone?'<br>'+esc(settings.phone):''}</p></div>`}
 
 function renderInvoices(){const q=$('#q').value.trim().toLowerCase();
   const list=invoices.filter(i=>!q||[i.number,i.client,i.business,i.email].join(' ').toLowerCase().includes(q)).sort((a,b)=>String(b.number).localeCompare(String(a.number)));
   const pill=s=>({draft:'<span class="tag t-am">Draft</span>',sent:'<span class="tag t-rd">Unpaid</span>',paid:'<span class="tag t-ok">Paid</span>',void:'<span class="tag">Void</span>'}[s]||esc(s));
   const over=i=>i.status==='sent'&&i.due&&i.due<today();
-  $('#main').innerHTML=`<div class="list">${list.length?`<table class="stack"><thead><tr><th>Invoice</th><th>Client</th><th>Status</th><th>Due</th><th class="n">Amount</th></tr></thead><tbody>${list.map(i=>`<tr data-id="${esc(i.id)}"><td><b>${esc(i.number)}</b></td><td>${esc(i.business||i.client)}${i.business&&i.client?`<div class="sub">${esc(i.client)}</div>`:''}</td><td>${pill(i.status)}${over(i)?' <span class="tag t-rd">Overdue</span>':''}</td><td>${esc(fmtD(i.due))}</td><td class="n">${esc(money(invTotal(i)))}</td></tr>`).join('')}</tbody></table>`:`<p class="empty" style="font-size:15px;padding:40px">No invoices yet. Close a lead, then invoice them from the lead or right after closing.</p>`}</div>`;
+  $('#main').innerHTML=`<div class="list">${list.length?`<table class="stack"><thead><tr><th>Invoice</th><th>Client</th><th>Status</th><th>Due</th><th class="n">Amount</th></tr></thead><tbody>${list.map(i=>`<tr data-id="${esc(i.id)}"><td><b>${esc(i.number)}</b></td><td>${esc(i.business||i.client)}${i.business&&i.client?`<div class="sub">${esc(i.client)}</div>`:''}</td><td>${pill(i.status)}${i.status==='sent'&&invPaid(i)?` <span class="tag t-am">${esc(money(invLeft(i)))} left</span>`:''}${over(i)?' <span class="tag t-rd">Overdue</span>':''}</td><td>${esc(fmtD(i.due))}</td><td class="n">${esc(money(invTotal(i)))}</td></tr>`).join('')}</tbody></table>`:`<p class="empty" style="font-size:15px;padding:40px">No invoices yet. Close a lead, then invoice them from the lead or right after closing.</p>`}</div>`;
   $('#main').querySelectorAll('tbody tr').forEach(r=>r.onclick=()=>invoiceDialog(invoices.find(i=>i.id===r.dataset.id)))}
 
 function settingsDialog(){const s=settings;const d=openDlg(`<p class="eyebrow">Settings</p><h2>Invoice details</h2>
@@ -447,15 +559,22 @@ function settingsDialog(){const s=settings;const d=openDlg(`<p class="eyebrow">S
   <div class="row"><div><label for="s2">Sign-off name</label><input id="s2" class="in" value="${esc(s.signature||'')}" placeholder="Maddox"></div>
   <div><label for="s3">Phone on invoices</label><input id="s3" class="in" value="${esc(s.phone||'')}"></div></div>
   <label for="s4">Default Whop pay link (optional)</label><input id="s4" class="in" value="${esc(s.payLink||'')}" placeholder="https://whop.com/checkout/plan_…">
-  <label for="s5">How to pay (shown on every invoice)</label><textarea id="s5" class="in" placeholder="Pay securely by card through Whop with the Pay now link.">${esc(s.payInstructions||'')}</textarea>
+  <label for="s5">Whop note (shown with the pay link)</label><textarea id="s5" class="in" placeholder="Pay securely by card through Whop with the Pay now link.">${esc(s.payInstructions||'')}</textarea>
+  <details style="margin-top:12px"><summary style="cursor:pointer;font-weight:700">Saved details for other ways to pay</summary><p class="note">Filled in for you when you pick that method on an invoice. Clients see this in the email.</p>${METHODS.filter(m=>m.id!=='whop').map(m=>`<label for="sm_${m.id}">${m.label}</label><textarea id="sm_${m.id}" class="in" style="min-height:56px" placeholder="${esc(m.h)}">${esc(s.methods?.[m.id]||'')}</textarea>`).join('')}</details>
   <label for="s8">Packages to pick from when closing</label><textarea id="s8" class="in" style="min-height:160px">${esc(pkgList().map(p=>p.n+(p.m?' /mo':'')).join('\n'))}</textarea>
   <p class="note">One per line. End a line with /mo for a monthly plan. No prices here: you type the price on each deal.</p>
   <label for="s6">Days until due</label><input id="s6" class="in" inputmode="numeric" value="${esc(s.terms||7)}" style="max-width:140px">
-  <p class="note">${emailReady?'Email sending is on: invoices go out from the CRM.':'Email sending is not set up yet, so invoices are copied and sent from your own email. To turn it on, add RESEND_API_KEY and CRM_FROM_EMAIL in Vercel.'}</p>
+  <label>Email sending</label>${mailbox?`<p class="note" style="margin-top:0">Invoices send from <b>${esc(mailbox)}</b>. That inbox gets a copy of each one.</p>${me.role==='owner'?'<button type="button" class="ghost" id="mbOff" style="margin-top:8px">Disconnect</button>':''}`:emailReady?'<p class="note" style="margin-top:0">Email sending is on.</p>':me.role==='owner'?`<p class="note" style="margin-top:0">Connect your Private Email once, and the Send button on an invoice emails it for you.</p>
+  <div class="row"><div><label for="mbE">Private Email address</label><input id="mbE" class="in" type="email" autocomplete="off" placeholder="you@cwintegrations.ai"></div><div><label for="mbP">That mailbox's password</label><input id="mbP" class="in" type="password" autocomplete="new-password"></div></div>
+  <p class="note">The password is stored encrypted and is only used to send. Anyone who can send invoices here will send from this address.</p><p class="err" id="mbErr" hidden></p><button type="button" class="ghost" id="mbOn" style="margin-top:8px">Connect email</button>`:'<p class="note" style="margin-top:0">An owner can connect an email here so invoices send with one click.</p>'}
   <div class="acts"><button class="btn" id="ok">Save</button><button class="link" id="x">Cancel</button></div>`);
   d.querySelector('#x').onclick=closeDlg;
+  d.querySelector('#mbOn')?.addEventListener('click',async e=>{const b=e.target,er=d.querySelector('#mbErr');er.hidden=true;b.disabled=true;b.textContent='Checking…';
+    try{const r=await api({a:'connectMailbox',email:val(d,'#mbE'),password:d.querySelector('#mbP').value});mailbox=r.mailbox;emailReady=true;settingsDialog();toast('Email connected')}
+    catch(x){er.hidden=false;er.textContent=x.message;b.disabled=false;b.textContent='Connect email'}});
+  d.querySelector('#mbOff')?.addEventListener('click',async()=>{try{const r=await api({a:'disconnectMailbox'});mailbox='';emailReady=r.emailReady;settingsDialog();toast('Email disconnected')}catch(x){toast(x.message)}});
   d.querySelector('#ok').onclick=()=>{const p=val(d,'#s4');if(p&&!isHttps(p)){toast('The pay link must start with https://');return}
-    safe(putSettings({bizName:val(d,'#s1'),signature:val(d,'#s2'),phone:val(d,'#s3'),payLink:p,payInstructions:d.querySelector('#s5').value.trim(),terms:parseInt(val(d,'#s6'))||7,packages:d.querySelector('#s8').value.split('\n').map(x=>x.trim()).filter(Boolean).slice(0,60).map(x=>/\/\s*mo$/i.test(x)?{n:x.replace(/\s*\/\s*mo$/i,'').trim(),m:1}:{n:x})}),'settings');closeDlg();toast('Settings saved')}}
+    safe(putSettings({bizName:val(d,'#s1'),signature:val(d,'#s2'),phone:val(d,'#s3'),payLink:p,payInstructions:d.querySelector('#s5').value.trim(),terms:parseInt(val(d,'#s6'))||7,methods:Object.fromEntries(METHODS.filter(m=>m.id!=='whop').map(m=>[m.id,val(d,'#sm_'+m.id)])),packages:d.querySelector('#s8').value.split('\n').map(x=>x.trim()).filter(Boolean).slice(0,60).map(x=>/\/\s*mo$/i.test(x)?{n:x.replace(/\s*\/\s*mo$/i,'').trim(),m:1}:{n:x})}),'settings');closeDlg();toast('Settings saved')}}
 
 /* ---------- team ---------- */
 function teamDialog(){const roleName={owner:'Owner',admin:'Admin',rep:'Sales rep'};
@@ -512,7 +631,7 @@ $('#openTeam').onclick=teamDialog;
 $('#signOut').onclick=async()=>{try{await api({a:'logout'})}catch(e){}showAuth(false,'login')};
 $('#main').addEventListener('click',e=>{const c=e.target.closest('.lead');if(c)leadDialog(leads.find(l=>l.id===c.dataset.id))});
 
-function apply(j){me=j.me;leads=j.leads||[];people=j.people||[];settings=j.settings||{};invoices=j.invoices||[];team=j.team||[];emailReady=!!j.emailReady;
+function apply(j){me=j.me;leads=j.leads||[];people=j.people||[];settings=j.settings||{};invoices=j.invoices||[];payments=j.payments||[];mailbox=j.mailbox||'';team=j.team||[];emailReady=!!j.emailReady;
   const pending=team.filter(u=>u.status==='pending').length;
   $('#tabInv').hidden=!admin();$('#openSet').hidden=!admin();$('#openTeam').hidden=!admin();
   $('#openTeam').textContent=pending?`Team (${pending} waiting)`:'Team';
