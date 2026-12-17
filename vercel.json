@@ -28,5 +28,19 @@
       "source": "/truck",
       "destination": "/"
     }
+  ],
+  "redirects": [
+    {
+      "source": "/",
+      "has": [
+        {
+          "type": "query",
+          "key": "utm_source",
+          "value": "truck"
+        }
+      ],
+      "destination": "/truck",
+      "permanent": false
+    }
   ]
 }
