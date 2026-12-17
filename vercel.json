@@ -23,11 +23,10 @@
       ]
     }
   ],
-  "redirects": [
+  "rewrites": [
     {
       "source": "/truck",
-      "destination": "/?utm_source=truck&utm_medium=vehicle_decal&utm_campaign=truck_qr",
-      "permanent": false
+      "destination": "/index.html"
     }
   ]
 }
