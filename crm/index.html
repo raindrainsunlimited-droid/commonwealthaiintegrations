@@ -41,6 +41,14 @@ nav button[aria-current=true]{background:var(--el);color:var(--ac)}
 .fig{border:1px solid var(--bd);background:var(--el);border-radius:16px;padding:12px 14px}
 .fig span{display:block;font-size:13px;color:var(--mu);font-weight:600}
 .fig strong{font-size:clamp(20px,2.6vw,28px);font-weight:800;font-variant-numeric:tabular-nums}
+.fig small{display:block;font-size:13px;color:var(--mu);font-weight:600;font-variant-numeric:tabular-nums}
+.qrchart{border:1px solid var(--bd);border-radius:16px;padding:14px 14px 8px;margin-bottom:18px}
+.qrchart h3,.list h3{margin:0 0 8px;font-size:15px;font-weight:800}
+.qrchart svg{display:block;width:100%;height:190px;overflow:visible}
+.qrchart .bar{fill:var(--ac)}.qrchart .bar0{fill:var(--bd)}.qrchart .bar.today{fill:var(--acd)}
+.qrchart text{fill:var(--mu);font:600 12px Geist,system-ui,sans-serif;font-variant-numeric:tabular-nums}.qrchart text.v{fill:var(--ink);font-weight:800}
+.qrchart line{stroke:var(--bd)}
+.qr tbody tr{cursor:default}
 .board{display:grid;grid-template-columns:repeat(7,minmax(190px,1fr));gap:10px;padding:12px max(3vw,14px) 24px;overflow-x:auto;min-height:calc(100vh - 190px)}
 .col{display:flex;flex-direction:column;border:1px solid var(--bd);background:var(--el);border-radius:16px;min-height:300px;max-height:calc(100vh - 200px);transition:border-color .15s}
 .col.over{border-color:var(--ac);box-shadow:0 0 0 2px var(--ac) inset}
@@ -121,6 +129,7 @@ table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-bl
   <nav>
     <button id="tabLeads" aria-current="true">Leads</button>
     <button id="tabInv" aria-current="false">Invoices</button>
+    <button id="tabQr" aria-current="false" hidden>QR scans</button>
   </nav>
   <div class="grow"></div>
   <input id="q" class="search" type="search" placeholder="Search name, business, phone…" aria-label="Search">
@@ -620,9 +629,36 @@ function showAuth(_,mode){me=null;$('#app').hidden=true;closeDlg();mode=mode||'l
     catch(x){er.hidden=false;er.textContent=x.message;b.disabled=false}}}
 
 /* ---------- shell ---------- */
-function render(){if(!me)return;renderFigs();if(tab==='leads'||!admin())renderBoard();else renderInvoices()}
-function setTab(t){tab=t;$('#tabLeads').setAttribute('aria-current',t==='leads');$('#tabInv').setAttribute('aria-current',t==='inv');$('#addLead').hidden=t!=='leads';$('#who').hidden=t!=='leads';render()}
-$('#tabLeads').onclick=()=>setTab('leads');$('#tabInv').onclick=()=>setTab('inv');
+/* ---------- QR scans (truck decal) ---------- */
+let qr=null,qrErr='',qrBusy=false;
+const NY='America/New_York';
+// "Thu Dec 17, 9:42 AM" in Eastern time, wherever the phone is.
+const fmtNY=s=>{const d=new Date(s);if(isNaN(d))return'';const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:NY,weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}).formatToParts(d).map(x=>[x.type,x.value]));return `${p.weekday} ${p.month} ${p.day}, ${p.hour}:${p.minute} ${p.dayPeriod}`};
+const dayLbl=d=>{const [y,m,dd]=d.split('-').map(Number);return new Date(y,m-1,dd).toLocaleDateString('en-US',{month:'short',day:'numeric'})};
+async function loadQr(){if(qrBusy)return;qrBusy=true;
+  try{const r=await fetch('/api/crm?a=qr',{credentials:'same-origin',cache:'no-store'});let j={};try{j=await r.json()}catch(e){}
+    if(r.status===401)return showAuth(false);if(!r.ok)throw new Error(j.error||'Could not load QR scans.');qr=j;qrErr=''}
+  catch(e){qrErr=e.message}finally{qrBusy=false}
+  if(tab==='qr')renderQr()}
+function qrChart(days,today){const H=190,top=22,bot=26,h=H-top-bot,n=days.length,w=100/n;
+  const max=Math.max(1,...days.map(x=>x.uniq));
+  const bars=days.map((x,i)=>{const bh=x.uniq?Math.max(3,x.uniq/max*h):2,y=top+h-bh,cx=(i+.5)*w;
+    return `<g><title>${esc(dayLbl(x.d))}: ${x.uniq} visitor${x.uniq===1?'':'s'}, ${x.hits} hit${x.hits===1?'':'s'}</title><rect class="bar${x.uniq?'':' bar0'}${x.d===today?' today':''}" x="${(i+.15)*w}%" width="${w*.7}%" y="${y}" height="${bh}" rx="2"></rect>${x.uniq?`<text class="v" x="${cx}%" y="${y-5}" text-anchor="middle">${x.uniq}</text>`:''}</g>`}).join('');
+  const labels=days.map((x,i)=>(n-1-i)%7?'':`<text x="${(i+.5)*w}%" y="${H-6}" text-anchor="${i<3?'start':i>n-4?'end':'middle'}">${x.d===today?'Today':esc(dayLbl(x.d))}</text>`).join('');
+  return `<svg role="img" aria-label="Visitors per day, last 30 days"><line x1="0" x2="100%" y1="${top+h}" y2="${top+h}"></line>${bars}${labels}</svg>`}
+function renderQr(){
+  if(!qr){$('#figs').innerHTML='';$('#main').innerHTML=`<div class="list"><p class="empty" style="font-size:15px;padding:40px">${esc(qrErr||'Loading QR scans…')}</p></div>`;return}
+  const t=qr.tiles,tile=(a,x)=>`<div class="fig"><span>${a}</span><strong>${x.uniq} visitor${x.uniq===1?'':'s'}</strong><small>${x.hits} hit${x.hits===1?'':'s'}</small></div>`;
+  $('#figs').innerHTML=tile('Today',t.today)+tile('Yesterday',t.yesterday)+tile('Last 7 days',t.week)+tile('All time',t.all);
+  const rows=qr.recent.map(r=>`<tr><td><b>${esc(fmtNY(r.at))}</b></td><td>${esc(r.device||'Unknown')}</td><td>${r.referrer?esc(r.referrer):'<span class="sub">Direct (scan or typed)</span>'}</td></tr>`).join('');
+  $('#main').innerHTML=`<div class="list">${qrErr?`<p class="err">${esc(qrErr)}</p>`:''}
+  <div class="qrchart"><h3>Visitors per day, last 30 days</h3>${qrChart(qr.days,qr.today)}</div>
+  <h3>Latest visits</h3>${rows?`<table class="stack qr"><thead><tr><th>Date and time (Eastern)</th><th>Device</th><th>Came from</th></tr></thead><tbody>${rows}</tbody></table>`:'<p class="empty" style="font-size:15px;padding:24px">No scans yet. Visits to cwintegrations.ai/truck show up here.</p>'}
+  <p class="note">Counts visits to cwintegrations.ai/truck, the page the truck decal QR code opens. A visitor is one phone or computer on one day; repeat visits within 30 minutes aren't counted again. Bots are left out.${qr.first?` Tracking started ${esc(fmtNY(qr.first))}; earlier scans are only in Vercel Analytics.`:''}</p></div>`}
+
+function render(){if(!me)return;if(tab==='qr'&&admin()){renderQr();return}renderFigs();if(tab==='leads'||!admin())renderBoard();else renderInvoices()}
+function setTab(t){tab=t;$('#tabLeads').setAttribute('aria-current',t==='leads');$('#tabInv').setAttribute('aria-current',t==='inv');$('#tabQr').setAttribute('aria-current',t==='qr');$('#addLead').hidden=t!=='leads';$('#who').hidden=t!=='leads';$('#q').hidden=t==='qr';render();if(t==='qr')loadQr()}
+$('#tabLeads').onclick=()=>setTab('leads');$('#tabInv').onclick=()=>setTab('inv');$('#tabQr').onclick=()=>setTab('qr');
 $('#q').addEventListener('input',()=>render());
 $('#who').addEventListener('change',()=>render());
 $('#addLead').onclick=()=>leadDialog(null);
@@ -633,7 +669,7 @@ $('#main').addEventListener('click',e=>{const c=e.target.closest('.lead');if(c)l
 
 function apply(j){me=j.me;leads=j.leads||[];people=j.people||[];settings=j.settings||{};invoices=j.invoices||[];payments=j.payments||[];mailbox=j.mailbox||'';team=j.team||[];emailReady=!!j.emailReady;
   const pending=team.filter(u=>u.status==='pending').length;
-  $('#tabInv').hidden=!admin();$('#openSet').hidden=!admin();$('#openTeam').hidden=!admin();
+  $('#tabInv').hidden=!admin();$('#tabQr').hidden=!admin();$('#openSet').hidden=!admin();$('#openTeam').hidden=!admin();
   $('#openTeam').textContent=pending?`Team (${pending} waiting)`:'Team';
   if(!admin()&&tab!=='leads')tab='leads'}
 async function getBoot(){const r=await fetch('/api/crm?a=boot',{credentials:'same-origin',cache:'no-store'});let j={};try{j=await r.json()}catch(e){}
@@ -641,7 +677,7 @@ async function getBoot(){const r=await fetch('/api/crm?a=boot',{credentials:'sam
 async function boot(){let j;try{j=await getBoot()}catch(e){$('#authBox').innerHTML='';$('#app').hidden=false;$('#banner').hidden=false;$('#banner').textContent=e.message;return}
   if(j.auth)return showAuth(false);
   $('#authBox').innerHTML='';$('#app').hidden=false;$('#banner').hidden=true;apply(j);loaded=true;setTab(tab)}
-async function refresh(){if(!me||dragging)return;try{const j=await getBoot();if(j.auth)return showAuth(false);apply(j);render()}catch(e){}}
+async function refresh(){if(!me||dragging)return;try{const j=await getBoot();if(j.auth)return showAuth(false);apply(j);render();if(tab==='qr')loadQr()}catch(e){}}
 setInterval(()=>{if(document.visibilityState==='visible')refresh()},15000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refresh()});
 boot();

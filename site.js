@@ -1,4 +1,8 @@
 (function(){
+  // Truck decal QR code: log the visit for the CRM's QR scans tab (once per page load).
+  if(location.pathname==='/truck'&&navigator.sendBeacon){try{navigator.sendBeacon('/api/qr-hit',JSON.stringify({p:'/truck',r:document.referrer||''}))}catch(_){}}
+})();
+(function(){
   var boxes=[].slice.call(document.querySelectorAll('#tasks input'));
   var tally=document.getElementById('tally');
   var drains=document.getElementById('f-drains');

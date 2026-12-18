@@ -73,6 +73,17 @@ export function init() {
         ip text not null,
         at timestamptz not null default now()
       )`);
+      // One row per visit to /truck (the truck decal QR code). No IP or full
+      // user agent: visitor is a daily hash, so unique visitors can be counted.
+      await s.query(`create table if not exists crm_qr_hits (
+        id serial primary key,
+        at timestamptz not null default now(),
+        path text not null,
+        device text not null default '',
+        visitor text not null default '',
+        referrer text not null default ''
+      )`);
+      await s.query('create index if not exists crm_qr_hits_at on crm_qr_hits (at)');
     })().catch((e) => { ready = null; throw e; });
   }
   return ready;

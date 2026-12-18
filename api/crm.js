@@ -1,5 +1,6 @@
 // The CRM's one API route: /api/crm
 //   GET  ?a=boot          -> who is signed in + everything they may see
+//   GET  ?a=qr            -> truck QR code visits (owners and admins)
 //   POST { a: "...", ...} -> sign up, sign in, save a lead, invoices, team
 // Every POST must carry the header "x-crm: 1" (a page on another site cannot
 // send it without a CORS preflight, which this route never approves).
@@ -123,6 +124,31 @@ async function boot(me) {
     out.emailReady = Boolean(out.mailbox || (process.env.RESEND_API_KEY && process.env.CRM_FROM_EMAIL));
   }
   return out;
+}
+
+// Truck QR code visits, counted in Eastern time. "Visitors" are unique per day
+// (the visitor hash changes daily), so ranges add up the daily uniques.
+const NY = "'America/New_York'";
+async function qrStats(me) {
+  if (!isAdmin(me)) fail(403, 'Only the owner and admins can see QR scans.');
+  const today = (await q(`select to_char(now() at time zone ${NY}, 'YYYY-MM-DD') as d`))[0].d;
+  const [days, all, recent] = await Promise.all([
+    q(`select to_char(at at time zone ${NY}, 'YYYY-MM-DD') as d, count(*)::int as hits, count(distinct visitor)::int as uniq
+       from crm_qr_hits where at > now() - interval '32 days' group by 1`),
+    q('select count(*)::int as hits, count(distinct visitor)::int as uniq, min(at) as first from crm_qr_hits'),
+    q('select at, path, device, referrer from crm_qr_hits order by at desc limit 50'),
+  ]);
+  const by = Object.fromEntries(days.map((r) => [r.d, r]));
+  const day = (n) => new Date(Date.parse(today + 'T12:00:00Z') - n * 864e5).toISOString().slice(0, 10);
+  const series = Array.from({ length: 30 }, (_, i) => { const d = day(29 - i); return { d, uniq: by[d]?.uniq || 0, hits: by[d]?.hits || 0 }; });
+  const sum = (list) => ({ uniq: list.reduce((s, x) => s + x.uniq, 0), hits: list.reduce((s, x) => s + x.hits, 0) });
+  return {
+    today,
+    tiles: { today: sum(series.slice(-1)), yesterday: sum(series.slice(-2, -1)), week: sum(series.slice(-7)), all: { uniq: all[0].uniq, hits: all[0].hits } },
+    first: all[0].first,
+    days: series,
+    recent: recent.map((r) => ({ at: r.at, path: r.path, device: r.device, referrer: r.referrer })),
+  };
 }
 
 function cleanLead(input) {
@@ -319,6 +345,7 @@ export default async function handler(req, res) {
       if (!me) {
         return res.status(401).json({ error: 'Sign in' });
       }
+      if (req.query?.a === 'qr') return res.status(200).json(await qrStats(me));
       return res.status(200).json(await boot(me));
     }
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
