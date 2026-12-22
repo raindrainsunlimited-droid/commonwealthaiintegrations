@@ -85,6 +85,99 @@
         </article>
       </div>
 
+      <section class="leak" id="what-it-costs" aria-labelledby="leak-h">
+        <div class="head">
+          <span class="eyebrow">Where the money leaks</span>
+          <h2 id="leak-h">What it costs to leave things the way they are.</h2>
+          <p class="lede">Most service businesses don’t lose customers to bad work. They lose them before the work starts: a missed call, a slow reply, a website nobody finds. Here’s what the research shows, and a quick way to run your own numbers.</p>
+        </div>
+
+        <div class="leak-grid">
+          <article class="leak-card">
+            <span class="leak-tag">Slow follow-up</span>
+            <div class="leak-stat"><b>7×</b><span>more likely to reach the decision maker when a new lead hears back within an hour instead of two. Wait a full day and the odds drop more than 60×.</span></div>
+            <div class="leak-stat"><b>42 hrs</b><span>was the average reply time among businesses that answered at all.</span></div>
+            <p class="leak-fix"><strong>What we automate:</strong> every new inquiry gets a reply in minutes, in your voice, and a follow-up schedule that doesn’t depend on anyone remembering.</p>
+            <p class="leak-src">Harvard Business Review, “The Short Life of Online Sales Leads,” 2011 (1.25 million leads).</p>
+          </article>
+          <article class="leak-card">
+            <span class="leak-tag">Missed calls</span>
+            <div class="leak-stat"><b>58%</b><span>of callers who don’t reach you hang up without leaving a voicemail. About 1 in 5 call another business right away.</span></div>
+            <div class="leak-stat"><b>14–32%</b><span>of calls go unanswered at the typical small business: 14% in home services, 28% at law firms, 32% at medical offices.</span></div>
+            <p class="leak-fix"><strong>What we automate:</strong> missed calls get an instant text back, the details land in your customer list, and nobody falls through the cracks.</p>
+            <p class="leak-src">CallRail small-business benchmark, 2025 (1.1 million calls).</p>
+          </article>
+          <article class="leak-card">
+            <span class="leak-tag">Getting found (SEO and AEO)</span>
+            <div class="leak-stat"><b>72%</b><span>of people look at three businesses or fewer before they choose. If you’re not in that first handful, you’re not in the running.</span></div>
+            <div class="leak-stat"><b>45%</b><span>now ask ChatGPT or another AI tool for local recommendations. That’s AEO: being the answer AI gives.</span></div>
+            <div class="leak-stat"><b>53%</b><span>of phone visitors leave a site that takes more than 3 seconds to load.</span></div>
+            <p class="leak-fix"><strong>What we build:</strong> a fast, phone-first website set up to show up on Google and in AI answers.</p>
+            <p class="leak-src">BrightLocal consumer surveys, 2026; Google, “The Need for Mobile Speed,” 2016.</p>
+          </article>
+        </div>
+
+        <div class="calc" id="leak-calc">
+          <div class="calc-head">
+            <span class="eyebrow">Run your own numbers</span>
+            <h3>What missed calls could be costing you</h3>
+            <p>Fill in rough numbers. Nothing is saved or sent.</p>
+          </div>
+          <div class="calc-body">
+            <div class="calc-inputs">
+              <label>Your industry
+                <select id="lc-ind">
+                  <option value="14">Trades and home services</option>
+                  <option value="28">Law office</option>
+                  <option value="32">Medical or dental office</option>
+                  <option value="9">Real estate</option>
+                  <option value="20">Other (we’ll use 20%)</option>
+                </select>
+              </label>
+              <label>Calls from new customers each month
+                <input id="lc-calls" type="number" inputmode="numeric" min="0" value="60">
+              </label>
+              <label>Calls you miss (%)
+                <input id="lc-miss" type="number" inputmode="decimal" min="0" max="100" value="14">
+              </label>
+              <label>Average job or client value ($)
+                <input id="lc-val" type="number" inputmode="numeric" min="0" value="1500">
+              </label>
+              <label>Share of callers you normally win (%)
+                <input id="lc-win" type="number" inputmode="decimal" min="0" max="100" value="30">
+              </label>
+            </div>
+            <div class="calc-out" aria-live="polite">
+              <span class="calc-label">Revenue at risk each year</span>
+              <b id="lc-total">$0</b>
+              <p id="lc-detail"></p>
+              <a class="btn" href="#intake" data-intake>Find out your real number</a>
+            </div>
+          </div>
+          <p class="calc-note">An estimate from your numbers and CallRail’s 2025 finding that only 42% of callers leave a voicemail. It counts only callers who hang up without a message. It doesn’t count slow replies to texts and web forms, or people who never find you online. On your free visit we measure the real figures.</p>
+        </div>
+        <script>
+        (function(){
+          var $=function(id){return document.getElementById(id)};
+          var ind=$('lc-ind'),calls=$('lc-calls'),miss=$('lc-miss'),val=$('lc-val'),win=$('lc-win');
+          if(!ind) return;
+          function n(el){var v=parseFloat(el.value);return isFinite(v)&&v>0?v:0}
+          function fmt(x){return '$'+Math.round(x).toLocaleString('en-US')}
+          function run(){
+            var missed=n(calls)*Math.min(n(miss),100)/100;
+            var gone=missed*0.58;
+            var lostJobs=gone*Math.min(n(win),100)/100;
+            var yr=lostJobs*n(val)*12;
+            $('lc-total').textContent=fmt(yr);
+            $('lc-detail').textContent='About '+missed.toFixed(0)+' missed calls a month. Roughly '+gone.toFixed(0)+' of those callers hang up without a message. At your usual win rate that’s about '+lostJobs.toFixed(1)+' jobs a month.';
+          }
+          ind.addEventListener('change',function(){miss.value=ind.value;run()});
+          [calls,miss,val,win].forEach(function(el){el.addEventListener('input',run)});
+          run();
+        })();
+        </script>
+      </section>
+
       <div class="addon-group">
         <div class="head">
           <span class="eyebrow">Bring in more customers</span>
